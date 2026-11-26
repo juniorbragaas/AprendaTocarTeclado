@@ -1,0 +1,6 @@
+{
+  "name": "MIDI Studio",
+  "description": "Estação web interativa para importar arquivos MIDI, separar canais e instrumentos em um mixer completo, visualizar notas em um piano virtual de 5 oitavas em tempo real e salvar arranjos na coleção local.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
