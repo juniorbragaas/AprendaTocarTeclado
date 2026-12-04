@@ -8,16 +8,19 @@ import {
   computeLookaheadSeconds,
   projectHighwayPoint,
 } from '../utils/highwayProjection';
+import { MultiChannelSelector } from './MultiChannelSelector';
 
 interface HighwayVisualizerProps {
   song: ParsedMidiSong | null;
-  selectedTrackId: string | null;
-  onSelectTrack: (trackId: string) => void;
+  selectedTrackIds: readonly string[];
+  onToggleTrack: (trackId: string) => void;
+  onSetAllTracks: (selectAll: boolean) => void;
   currentTime: number;
   isPlaying: boolean;
   transpose: number;
   getLiveSongTime: () => number;
   onLoadExample: () => void;
+  embedded?: boolean;
 }
 
 interface SparkParticle {
@@ -57,13 +60,15 @@ const LANE_COUNT = HIGHWAY_NOTE_LANES.length;
 
 export function HighwayVisualizer({
   song,
-  selectedTrackId,
-  onSelectTrack,
+  selectedTrackIds,
+  onToggleTrack,
+  onSetAllTracks,
   currentTime,
   isPlaying,
   transpose,
   getLiveSongTime,
   onLoadExample,
+  embedded = false,
 }: HighwayVisualizerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -88,7 +93,7 @@ export function HighwayVisualizer({
   // Always-fresh props ref read inside the uninterrupted native-refresh-rate rAF loop
   const stateRef = useRef({
     song,
-    selectedTrackId,
+    selectedTrackIds,
     currentTime,
     isPlaying,
     transpose,
@@ -97,14 +102,14 @@ export function HighwayVisualizer({
 
   stateRef.current = {
     song,
-    selectedTrackId,
+    selectedTrackIds,
     currentTime,
     isPlaying,
     transpose,
     getLiveSongTime,
   };
 
-  // Reset visual effects only when changing song or switching the displayed single channel
+  // Reset visual effects only when changing song or updating the selected channels
   useEffect(() => {
     triggeredUidsRef.current.clear();
     particlesRef.current = [];
@@ -113,7 +118,7 @@ export function HighwayVisualizer({
     receptorPulseRef.current.fill(0);
     prevSongTimeRef.current = stateRef.current.getLiveSongTime();
     wakeLoopRef.current();
-  }, [song, selectedTrackId]);
+  }, [song, selectedTrackIds]);
 
   // Wake canvas for an immediate crisp frame when scrubbing, pausing/playing, or transposing
   useEffect(() => {
@@ -216,7 +221,7 @@ export function HighwayVisualizer({
 
       const {
         song: activeSong,
-        selectedTrackId: trackId,
+        selectedTrackIds: trackIds,
         currentTime: propTime,
         isPlaying: playing,
         transpose: activeTranspose,
@@ -244,7 +249,7 @@ export function HighwayVisualizer({
       const notes = activeSong
         ? collectSingleChannelHighwayNotes(
             activeSong.tracks,
-            trackId,
+            trackIds,
             liveTime,
             activeTranspose,
             lookahead,
@@ -782,66 +787,48 @@ export function HighwayVisualizer({
     };
   }, []);
 
-  const selectedTrack = song?.tracks.find((t) => t.id === selectedTrackId) ?? null;
+  const activeCount = selectedTrackIds.length;
 
   return (
     <section
       aria-label="Apresentação visual automática em pista 3D"
       data-testid="highway-section"
       data-lane-count={LANE_COUNT}
-      data-selected-track={selectedTrack?.id ?? ''}
-      className="flex-1 min-h-0 flex flex-col bg-[#080A0F] border-t border-[#242934] relative overflow-hidden"
+      data-selected-track={selectedTrackIds[0] ?? ''}
+      data-selected-tracks={selectedTrackIds.join(',')}
+      className={`flex-1 min-h-0 flex flex-col bg-[#080A0F] relative overflow-hidden ${
+        embedded ? '' : 'border-t border-[#242934]'
+      }`}
     >
-      {/* Top Stage Header Bar: Single-Channel Selector */}
-      <div className="shrink-0 px-3 sm:px-5 py-2 border-b border-[#1B202B] bg-[#10131A]/95 flex flex-wrap items-center justify-between gap-2 z-10">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-          <span className="text-xs font-semibold text-[#EEF1F6] whitespace-nowrap">
-            Pista 3D Automática
-          </span>
-          <span className="text-[#2E3545] hidden sm:inline" aria-hidden="true">·</span>
-          <span className="text-xs text-[#8E98AB] font-mono tabular-nums hidden sm:inline whitespace-nowrap">
-            {LANE_COUNT} trilhas (C–B) · 1 canal ativo
-          </span>
-        </div>
-
-        {/* Dedicated Single-Channel Selector (works even when Mixer is hidden) */}
-        {song && song.tracks.length > 0 && (
-          <div className="flex items-center gap-2 min-w-0">
-            <label
-              htmlFor="highway-channel-select"
-              className="text-xs text-[#8E98AB] whitespace-nowrap shrink-0"
-            >
-              Canal na Pista
-            </label>
-            {selectedTrack && (
-              <span
-                className="w-2.5 h-2.5 rounded-sm shrink-0"
-                style={{ backgroundColor: selectedTrack.color }}
-                aria-hidden="true"
-              />
-            )}
-            <select
-              id="highway-channel-select"
-              aria-label="Selecionar canal único exibido na Pista 3D"
-              value={selectedTrackId ?? ''}
-              onChange={(e) => onSelectTrack(e.target.value)}
-              className="max-w-[280px] px-2.5 py-1 text-xs font-semibold text-[#F3F5F8] bg-[#161B24] hover:bg-[#1C222E] border border-[#283040] hover:border-[#39445A] rounded-md transition-colors cursor-pointer truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-            >
-              {song.tracks.map((track) => (
-                <option
-                  key={track.id}
-                  value={track.id}
-                  className="bg-[#11141A] text-[#F3F5F8]"
-                >
-                  CH{String(track.channel + 1).padStart(2, '0')} · {track.instrumentName}
-                  {track.customName ? ` (${track.customName})` : ''} · {track.noteCount} notas
-                </option>
-              ))}
-            </select>
+      {/* Top Stage Header Bar: Multi-Channel Selector */}
+      {!embedded && (
+        <div className="shrink-0 px-3 sm:px-5 py-2 border-b border-[#1B202B] bg-[#10131A]/95 flex flex-wrap items-center justify-between gap-2 z-20">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+            <span className="text-xs font-semibold text-[#EEF1F6] whitespace-nowrap">
+              Pista 3D Automática
+            </span>
+            <span className="text-[#2E3545] hidden sm:inline" aria-hidden="true">·</span>
+            <span className="text-xs text-[#8E98AB] font-mono tabular-nums hidden sm:inline whitespace-nowrap">
+              {LANE_COUNT} trilhas (C–B) · {activeCount}{' '}
+              {activeCount === 1 ? 'canal ativo' : 'canais ativos'}
+            </span>
           </div>
-        )}
-      </div>
+
+          {/* Dedicated Multi-Channel Selector (works even when Mixer is hidden) */}
+          {song && song.tracks.length > 0 && (
+            <MultiChannelSelector
+              id="highway-channel-select"
+              label="Canais na Pista"
+              ariaLabel="Selecionar canais exibidos na Pista 3D"
+              tracks={song.tracks}
+              selectedTrackIds={selectedTrackIds}
+              onToggleTrack={onToggleTrack}
+              onSetAllTracks={onSetAllTracks}
+            />
+          )}
+        </div>
+      )}
 
       {/* Uninterrupted 3D Perspective Canvas Viewport */}
       <div ref={containerRef} className="relative flex-1 min-h-0 w-full">
@@ -858,7 +845,7 @@ export function HighwayVisualizer({
                 Apresentação visual automática em perspectiva 3D
               </p>
               <p className="mt-1 text-xs text-[#9AA4B8]">
-                Carregue um arquivo MIDI ou a música de exemplo e pressione Play para assistir às notas de um canal descendo sincronizadas ao BPM.
+                Carregue um arquivo MIDI ou a música de exemplo e pressione Play para assistir às notas dos canais escolhidos descendo sincronizadas ao BPM.
               </p>
               <button
                 type="button"

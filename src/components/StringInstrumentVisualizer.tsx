@@ -11,12 +11,14 @@ import {
   type StringInstrumentVariant,
   type StringNoteEvent,
 } from '../utils/stringInstrumentLogic';
+import { MultiChannelSelector } from './MultiChannelSelector';
 
 interface StringInstrumentVisualizerProps {
   variant: StringInstrumentVariant;
   song: ParsedMidiSong | null;
-  selectedTrackId: string | null;
-  onSelectTrack: (trackId: string) => void;
+  selectedTrackIds: readonly string[];
+  onToggleTrack: (trackId: string) => void;
+  onSetAllTracks: (selectAll: boolean) => void;
   currentTime: number;
   isPlaying: boolean;
   transpose: number;
@@ -66,8 +68,9 @@ function hexToRgba(hex: string, alpha: number): string {
 export function StringInstrumentVisualizer({
   variant,
   song,
-  selectedTrackId,
-  onSelectTrack,
+  selectedTrackIds,
+  onToggleTrack,
+  onSetAllTracks,
   currentTime,
   isPlaying,
   transpose,
@@ -82,8 +85,8 @@ export function StringInstrumentVisualizer({
 
   const events = useMemo<StringNoteEvent[]>(() => {
     if (!song) return [];
-    return buildStringNoteEvents(song.tracks, selectedTrackId, transpose, variant);
-  }, [song, selectedTrackId, transpose, variant]);
+    return buildStringNoteEvents(song.tracks, selectedTrackIds, transpose, variant);
+  }, [song, selectedTrackIds, transpose, variant]);
 
   // Persistent animation refs (never destroyed on React re-renders)
   const headNotesRef = useRef<HeadNoteParticle[]>([]);
@@ -1482,15 +1485,14 @@ export function StringInstrumentVisualizer({
     };
   }, []);
 
-  const selectedTrack = song?.tracks.find((t) => t.id === selectedTrackId) ?? null;
   const titleLabel = variant === 'bass' ? 'Baixo · 4 Cordas' : 'Guitarra · 6 Cordas';
-  const selectLabel = variant === 'bass' ? 'Instrumento no Baixo' : 'Instrumento na Guitarra';
+  const selectLabel = variant === 'bass' ? 'Canais no Baixo' : 'Canais na Guitarra';
 
   return (
     <section
       aria-label={`Apresentação visual automática ${spec.label} com ${spec.stringCount} cordas e movimento ergonômico dos braços`}
       data-testid={`string-section-${variant}`}
-      data-selected-track={selectedTrack?.id ?? ''}
+      data-selected-tracks={selectedTrackIds.join(',')}
       data-string-count={spec.stringCount}
       className={
         embedded
@@ -1498,7 +1500,7 @@ export function StringInstrumentVisualizer({
           : 'flex-1 min-h-0 flex flex-col bg-[#060818] border-t border-[#242934] relative overflow-hidden'
       }
     >
-      {/* Top Stage Header Bar: Single-Channel Selector */}
+      {/* Top Stage Header Bar: Multi-Channel Selector */}
       {!embedded && (
         <div className="shrink-0 px-3 sm:px-5 py-2 border-b border-[#1B202B] bg-[#0B0D14] flex flex-wrap items-center justify-between gap-2 z-10">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1508,45 +1510,21 @@ export function StringInstrumentVisualizer({
             </span>
             <span className="text-[#2E3545] hidden sm:inline" aria-hidden="true">·</span>
             <span className="text-xs text-[#8E98AB] font-mono tabular-nums hidden sm:inline whitespace-nowrap">
-              Mais agudo = mais próximo do corpo · Notas na cabeça · 1 instrumento ativo
+              Mais agudo = mais próximo do corpo · {selectedTrackIds.length}{' '}
+              {selectedTrackIds.length === 1 ? 'canal ativo' : 'canais ativos'}
             </span>
           </div>
 
-          {/* Dedicated Single-Channel Selector */}
           {song && song.tracks.length > 0 && (
-            <div className="flex items-center gap-2 min-w-0">
-              <label
-                htmlFor="string-channel-select"
-                className="text-xs text-[#8E98AB] whitespace-nowrap shrink-0"
-              >
-                {selectLabel}
-              </label>
-              {selectedTrack && (
-                <span
-                  className="w-2.5 h-2.5 rounded-sm shrink-0"
-                  style={{ backgroundColor: selectedTrack.color }}
-                  aria-hidden="true"
-                />
-              )}
-              <select
-                id="string-channel-select"
-                aria-label={`Selecionar instrumento único exibido no modelo ${spec.label}`}
-                value={selectedTrackId ?? ''}
-                onChange={(e) => onSelectTrack(e.target.value)}
-                className="max-w-[290px] px-2.5 py-1 text-xs font-semibold text-[#F3F5F8] bg-[#161B24] hover:bg-[#1C222E] border border-[#283040] hover:border-[#39445A] rounded-md transition-colors cursor-pointer truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-              >
-                {song.tracks.map((track) => (
-                  <option
-                    key={track.id}
-                    value={track.id}
-                    className="bg-[#11141A] text-[#F3F5F8]"
-                  >
-                    CH{String(track.channel + 1).padStart(2, '0')} · {track.instrumentName}
-                    {track.customName ? ` (${track.customName})` : ''} · {track.noteCount} notas
-                  </option>
-                ))}
-              </select>
-            </div>
+            <MultiChannelSelector
+              id="string-channel-select"
+              label={selectLabel}
+              ariaLabel={`Selecionar um ou mais canais exibidos no modelo ${spec.label}`}
+              tracks={song.tracks}
+              selectedTrackIds={selectedTrackIds}
+              onToggleTrack={onToggleTrack}
+              onSetAllTracks={onSetAllTracks}
+            />
           )}
         </div>
       )}

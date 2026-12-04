@@ -6,11 +6,13 @@ import {
   evaluateVoiceAtTime,
   type VoiceNoteEvent,
 } from '../utils/voiceVisualizerLogic';
+import { MultiChannelSelector } from './MultiChannelSelector';
 
 interface VoiceVisualizerProps {
   song: ParsedMidiSong | null;
-  selectedTrackId: string | null;
-  onSelectTrack: (trackId: string) => void;
+  selectedTrackIds: readonly string[];
+  onToggleTrack: (trackId: string) => void;
+  onSetAllTracks: (selectAll: boolean) => void;
   currentTime: number;
   isPlaying: boolean;
   transpose: number;
@@ -81,8 +83,9 @@ const BG_STARS: BgStar[] = Array.from({ length: 58 }, (_, i) => {
 
 export function VoiceVisualizer({
   song,
-  selectedTrackId,
-  onSelectTrack,
+  selectedTrackIds,
+  onToggleTrack,
+  onSetAllTracks,
   currentTime,
   isPlaying,
   transpose,
@@ -95,8 +98,8 @@ export function VoiceVisualizer({
 
   const voiceData = useMemo(() => {
     if (!song) return { events: [] as VoiceNoteEvent[], minMidi: 48, maxMidi: 72 };
-    return buildVoiceNoteEvents(song.tracks, selectedTrackId, transpose);
-  }, [song, selectedTrackId, transpose]);
+    return buildVoiceNoteEvents(song.tracks, selectedTrackIds, transpose);
+  }, [song, selectedTrackIds, transpose]);
 
   // Persistent animation refs (never wiped by React renders)
   const notesRef = useRef<FloatingVoiceNote[]>([]);
@@ -1136,20 +1139,18 @@ export function VoiceVisualizer({
     };
   }, []);
 
-  const selectedTrack = song?.tracks.find((t) => t.id === selectedTrackId) ?? null;
-
   return (
     <section
       aria-label="Apresentação visual automática Voz com notas saindo da boca"
       data-testid="voice-section"
-      data-selected-track={selectedTrack?.id ?? ''}
+      data-selected-tracks={selectedTrackIds.join(',')}
       className={
         embedded
           ? 'flex-1 min-h-0 h-full w-full flex flex-col bg-[#040814] relative overflow-hidden'
           : 'flex-1 min-h-0 flex flex-col bg-[#040814] border-t border-[#242934] relative overflow-hidden'
       }
     >
-      {/* Top Stage Header Bar: Single-Channel Selector (prefers Wind instruments) */}
+      {/* Top Stage Header Bar: Multi-Channel Selector */}
       {!embedded && (
         <div className="shrink-0 px-3 sm:px-5 py-2 border-b border-[#1B202B] bg-[#0B0D14] flex flex-wrap items-center justify-between gap-2 z-10">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1159,45 +1160,21 @@ export function VoiceVisualizer({
             </span>
             <span className="text-[#2E3545] hidden sm:inline" aria-hidden="true">·</span>
             <span className="text-xs text-[#8E98AB] font-mono tabular-nums hidden sm:inline whitespace-nowrap">
-              Mais grave = boca mais fechada · 1 instrumento ativo
+              Mais grave = boca mais fechada · {selectedTrackIds.length}{' '}
+              {selectedTrackIds.length === 1 ? 'canal ativo' : 'canais ativos'}
             </span>
           </div>
 
-          {/* Dedicated Single-Channel Selector (defaults to Wind / Sopro instrument) */}
           {song && song.tracks.length > 0 && (
-            <div className="flex items-center gap-2 min-w-0">
-              <label
-                htmlFor="voice-channel-select"
-                className="text-xs text-[#8E98AB] whitespace-nowrap shrink-0"
-              >
-                Instrumento na Voz
-              </label>
-              {selectedTrack && (
-                <span
-                  className="w-2.5 h-2.5 rounded-sm shrink-0"
-                  style={{ backgroundColor: selectedTrack.color }}
-                  aria-hidden="true"
-                />
-              )}
-              <select
-                id="voice-channel-select"
-                aria-label="Selecionar instrumento único exibido no modelo Voz"
-                value={selectedTrackId ?? ''}
-                onChange={(e) => onSelectTrack(e.target.value)}
-                className="max-w-[290px] px-2.5 py-1 text-xs font-semibold text-[#F3F5F8] bg-[#161B24] hover:bg-[#1C222E] border border-[#283040] hover:border-[#39445A] rounded-md transition-colors cursor-pointer truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-              >
-                {song.tracks.map((track) => (
-                  <option
-                    key={track.id}
-                    value={track.id}
-                    className="bg-[#11141A] text-[#F3F5F8]"
-                  >
-                    CH{String(track.channel + 1).padStart(2, '0')} · {track.instrumentName}
-                    {track.customName ? ` (${track.customName})` : ''} · {track.noteCount} notas
-                  </option>
-                ))}
-              </select>
-            </div>
+            <MultiChannelSelector
+              id="voice-channel-select"
+              label="Canais na Voz"
+              ariaLabel="Selecionar um ou mais canais exibidos no modelo Voz"
+              tracks={song.tracks}
+              selectedTrackIds={selectedTrackIds}
+              onToggleTrack={onToggleTrack}
+              onSetAllTracks={onSetAllTracks}
+            />
           )}
         </div>
       )}

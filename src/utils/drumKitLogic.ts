@@ -1,4 +1,8 @@
 import type { MidiTrackData } from '../types/midi';
+import {
+  resolveSelectedTracks,
+  type TrackSelection,
+} from './channelSelectionLogic';
 import { midiToNoteName, transposeMidiNote } from './midiLogic';
 
 export type DrumPieceId =
@@ -219,30 +223,47 @@ export interface DrumHitEvent {
 }
 
 /**
- * Builds chronological drum hit events for ONE selected channel, assigning natural
+ * Builds chronological drum hit events across one or more selected channels, assigning natural
  * left/right drumstick alternation on rapid consecutive rolls while keeping kick/hi-hat
  * pedals active.
  */
 export function buildDrumHitEvents(
   tracks: MidiTrackData[],
-  selectedTrackId: string | null,
+  selectedTrackIds: TrackSelection,
   transpose: number
 ): DrumHitEvent[] {
-  if (!selectedTrackId) return [];
-  const track = tracks.find((t) => t.id === selectedTrackId);
-  if (!track || track.notes.length === 0) return [];
+  const targetTracks = resolveSelectedTracks(tracks, selectedTrackIds);
+  if (targetTracks.length === 0) return [];
 
-  const transposedNotes = track.notes.map((n) => ({
-    ...n,
-    transposedMidi: transposeMidiNote(n.midi, transpose, track.isPercussion),
-  }));
+  const mergedNotes: Array<{
+    uid: string;
+    time: number;
+    velocity: number;
+    transposedMidi: number;
+    isPercussion: boolean;
+  }> = [];
 
   let minMidi = 127;
   let maxMidi = 0;
-  for (const n of transposedNotes) {
-    if (n.transposedMidi < minMidi) minMidi = n.transposedMidi;
-    if (n.transposedMidi > maxMidi) maxMidi = n.transposedMidi;
+
+  for (const track of targetTracks) {
+    for (const n of track.notes) {
+      const transposedMidi = transposeMidiNote(n.midi, transpose, track.isPercussion);
+      if (transposedMidi < minMidi) minMidi = transposedMidi;
+      if (transposedMidi > maxMidi) maxMidi = transposedMidi;
+      mergedNotes.push({
+        uid: `${track.id}:${n.id}`,
+        time: n.time,
+        velocity: n.velocity,
+        transposedMidi,
+        isPercussion: track.isPercussion,
+      });
+    }
   }
+
+  if (mergedNotes.length === 0) return [];
+
+  mergedNotes.sort((a, b) => a.time - b.time || a.transposedMidi - b.transposedMidi);
 
   let lastStickHand: 'left' | 'right' = 'right';
   let lastStickTime = -10;
@@ -250,9 +271,9 @@ export function buildDrumHitEvents(
 
   const events: DrumHitEvent[] = [];
 
-  for (let i = 0; i < transposedNotes.length; i++) {
-    const n = transposedNotes[i];
-    const pieceId = mapNoteToDrumPieceId(n.transposedMidi, track.isPercussion, minMidi, maxMidi);
+  for (let i = 0; i < mergedNotes.length; i++) {
+    const n = mergedNotes[i];
+    const pieceId = mapNoteToDrumPieceId(n.transposedMidi, n.isPercussion, minMidi, maxMidi);
     const piece = DRUM_PIECE_MAP[pieceId];
 
     let limb: DrumLimb = piece.defaultLimb;
@@ -276,7 +297,7 @@ export function buildDrumHitEvents(
     }
 
     events.push({
-      uid: `${track.id}:${n.id}`,
+      uid: n.uid,
       pieceId,
       time: n.time,
       velocity: n.velocity,

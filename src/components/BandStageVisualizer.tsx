@@ -12,7 +12,7 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
-import type { ClassifiedPianoActivity, ParsedMidiSong } from '../types/midi';
+import type { ParsedMidiSong } from '../types/midi';
 import {
   BAND_INSTRUMENT_META,
   createDefaultBandGrid,
@@ -24,7 +24,8 @@ import {
   type BandInstrumentId,
 } from '../utils/bandLayoutLogic';
 import { DrumKitVisualizer } from './DrumKitVisualizer';
-import { PianoKeyboard } from './PianoKeyboard';
+import { MultiChannelSelector } from './MultiChannelSelector';
+import { PianistVisualizer } from './PianistVisualizer';
 import { StringInstrumentVisualizer } from './StringInstrumentVisualizer';
 import { VoiceVisualizer } from './VoiceVisualizer';
 
@@ -33,19 +34,22 @@ const BAND_DRAG_MIME = 'application/x-midi-band-slot';
 
 interface BandStageVisualizerProps {
   song: ParsedMidiSong | null;
-  pianoActivity: ClassifiedPianoActivity;
-  pcKeyboardEnabled: boolean;
-  onTogglePcKeyboard: () => void;
-  onKeyDown: (midi: number) => void;
-  onKeyUp: (midi: number) => void;
-  drumTrackId: string | null;
-  onSelectDrumTrack: (trackId: string) => void;
-  voiceTrackId: string | null;
-  onSelectVoiceTrack: (trackId: string) => void;
-  guitarTrackId: string | null;
-  onSelectGuitarTrack: (trackId: string) => void;
-  bassTrackId: string | null;
-  onSelectBassTrack: (trackId: string) => void;
+  pianoTrackIds: readonly string[];
+  onTogglePianoTrack: (trackId: string) => void;
+  onSetAllPianoTracks: (selectAll: boolean) => void;
+  manualActiveMidis: readonly number[];
+  drumTrackIds: readonly string[];
+  onToggleDrumTrack: (trackId: string) => void;
+  onSetAllDrumTracks: (selectAll: boolean) => void;
+  voiceTrackIds: readonly string[];
+  onToggleVoiceTrack: (trackId: string) => void;
+  onSetAllVoiceTracks: (selectAll: boolean) => void;
+  guitarTrackIds: readonly string[];
+  onToggleGuitarTrack: (trackId: string) => void;
+  onSetAllGuitarTracks: (selectAll: boolean) => void;
+  bassTrackIds: readonly string[];
+  onToggleBassTrack: (trackId: string) => void;
+  onSetAllBassTracks: (selectAll: boolean) => void;
   currentTime: number;
   isPlaying: boolean;
   transpose: number;
@@ -80,19 +84,22 @@ function InstrumentGlyph({ id }: { id: BandInstrumentId }) {
 
 export function BandStageVisualizer({
   song,
-  pianoActivity,
-  pcKeyboardEnabled,
-  onTogglePcKeyboard,
-  onKeyDown,
-  onKeyUp,
-  drumTrackId,
-  onSelectDrumTrack,
-  voiceTrackId,
-  onSelectVoiceTrack,
-  guitarTrackId,
-  onSelectGuitarTrack,
-  bassTrackId,
-  onSelectBassTrack,
+  pianoTrackIds,
+  onTogglePianoTrack,
+  onSetAllPianoTracks,
+  manualActiveMidis,
+  drumTrackIds,
+  onToggleDrumTrack,
+  onSetAllDrumTracks,
+  voiceTrackIds,
+  onToggleVoiceTrack,
+  onSetAllVoiceTracks,
+  guitarTrackIds,
+  onToggleGuitarTrack,
+  onSetAllGuitarTracks,
+  bassTrackIds,
+  onToggleBassTrack,
+  onSetAllBassTracks,
   currentTime,
   isPlaying,
   transpose,
@@ -145,14 +152,36 @@ export function BandStageVisualizer({
 
   const getTrackControl = (id: BandInstrumentId) => {
     switch (id) {
+      case 'piano':
+        return {
+          selectedIds: pianoTrackIds,
+          onToggle: onTogglePianoTrack,
+          onSetAll: onSetAllPianoTracks,
+        };
       case 'drums':
-        return { selectedId: drumTrackId, onSelect: onSelectDrumTrack };
+        return {
+          selectedIds: drumTrackIds,
+          onToggle: onToggleDrumTrack,
+          onSetAll: onSetAllDrumTracks,
+        };
       case 'voice':
-        return { selectedId: voiceTrackId, onSelect: onSelectVoiceTrack };
+        return {
+          selectedIds: voiceTrackIds,
+          onToggle: onToggleVoiceTrack,
+          onSetAll: onSetAllVoiceTracks,
+        };
       case 'guitar':
-        return { selectedId: guitarTrackId, onSelect: onSelectGuitarTrack };
+        return {
+          selectedIds: guitarTrackIds,
+          onToggle: onToggleGuitarTrack,
+          onSetAll: onSetAllGuitarTracks,
+        };
       case 'bass':
-        return { selectedId: bassTrackId, onSelect: onSelectBassTrack };
+        return {
+          selectedIds: bassTrackIds,
+          onToggle: onToggleBassTrack,
+          onSetAll: onSetAllBassTracks,
+        };
       default:
         return null;
     }
@@ -162,12 +191,17 @@ export function BandStageVisualizer({
     switch (id) {
       case 'piano':
         return (
-          <PianoKeyboard
-            activity={pianoActivity}
-            pcKeyboardEnabled={pcKeyboardEnabled}
-            onTogglePcKeyboard={onTogglePcKeyboard}
-            onKeyDown={onKeyDown}
-            onKeyUp={onKeyUp}
+          <PianistVisualizer
+            song={song}
+            selectedTrackIds={pianoTrackIds}
+            onToggleTrack={onTogglePianoTrack}
+            onSetAllTracks={onSetAllPianoTracks}
+            currentTime={currentTime}
+            isPlaying={isPlaying}
+            transpose={transpose}
+            getLiveSongTime={getLiveSongTime}
+            onLoadExample={onLoadExample}
+            manualActiveMidis={manualActiveMidis}
             embedded
           />
         );
@@ -175,8 +209,9 @@ export function BandStageVisualizer({
         return (
           <DrumKitVisualizer
             song={song}
-            selectedTrackId={drumTrackId}
-            onSelectTrack={onSelectDrumTrack}
+            selectedTrackIds={drumTrackIds}
+            onToggleTrack={onToggleDrumTrack}
+            onSetAllTracks={onSetAllDrumTracks}
             currentTime={currentTime}
             isPlaying={isPlaying}
             transpose={transpose}
@@ -189,8 +224,9 @@ export function BandStageVisualizer({
         return (
           <VoiceVisualizer
             song={song}
-            selectedTrackId={voiceTrackId}
-            onSelectTrack={onSelectVoiceTrack}
+            selectedTrackIds={voiceTrackIds}
+            onToggleTrack={onToggleVoiceTrack}
+            onSetAllTracks={onSetAllVoiceTracks}
             currentTime={currentTime}
             isPlaying={isPlaying}
             transpose={transpose}
@@ -204,8 +240,9 @@ export function BandStageVisualizer({
           <StringInstrumentVisualizer
             variant="guitar"
             song={song}
-            selectedTrackId={guitarTrackId}
-            onSelectTrack={onSelectGuitarTrack}
+            selectedTrackIds={guitarTrackIds}
+            onToggleTrack={onToggleGuitarTrack}
+            onSetAllTracks={onSetAllGuitarTracks}
             currentTime={currentTime}
             isPlaying={isPlaying}
             transpose={transpose}
@@ -219,8 +256,9 @@ export function BandStageVisualizer({
           <StringInstrumentVisualizer
             variant="bass"
             song={song}
-            selectedTrackId={bassTrackId}
-            onSelectTrack={onSelectBassTrack}
+            selectedTrackIds={bassTrackIds}
+            onToggleTrack={onToggleBassTrack}
+            onSetAllTracks={onSetAllBassTracks}
             currentTime={currentTime}
             isPlaying={isPlaying}
             transpose={transpose}
@@ -399,9 +437,13 @@ export function BandStageVisualizer({
               data-instrument={instrumentId}
               draggable
               onDragStart={(e) => {
-                // Avoid starting drag when interacting with piano keys or <select>
+                // Avoid starting drag when interacting with piano keys or channel selectors
                 const target = e.target as HTMLElement | null;
-                if (target?.closest('select') || target?.closest('[data-testid="piano-keys-container"]')) {
+                if (
+                  target?.closest('select') ||
+                  target?.closest('[data-channel-selector]') ||
+                  target?.closest('[data-testid="piano-keys-container"]')
+                ) {
                   e.preventDefault();
                   return;
                 }
@@ -417,7 +459,7 @@ export function BandStageVisualizer({
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
-              className={`relative min-h-0 min-w-0 rounded-md border flex flex-col overflow-hidden bg-[#090B11] transition-colors ${
+              className={`relative min-h-0 min-w-0 rounded-md border flex flex-col bg-[#090B11] transition-colors ${
                 isMovingSource
                   ? 'border-amber-400 ring-1 ring-amber-400/70'
                   : isDropHovered
@@ -427,8 +469,8 @@ export function BandStageVisualizer({
                       : 'border-[#202736]'
               }`}
             >
-              {/* Compact Tile Micro-Header (Drag Handle + Title + Channel Picker + Move Button) */}
-              <div className="shrink-0 h-7 px-2 bg-[#0D1018] border-b border-[#1A202D] flex items-center justify-between gap-1.5 cursor-grab active:cursor-grabbing select-none z-10">
+              {/* Compact Tile Micro-Header (Drag Handle + Title + Multi-Channel Picker + Move Button) */}
+              <div className="shrink-0 h-7 px-2 rounded-t-md bg-[#0D1018] border-b border-[#1A202D] flex items-center justify-between gap-1.5 cursor-grab active:cursor-grabbing select-none">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <GripVertical className="w-3 h-3 text-[#5A657A] shrink-0" aria-hidden="true" />
                   <span
@@ -449,23 +491,17 @@ export function BandStageVisualizer({
 
                 <div className="flex items-center gap-1 min-w-0 shrink-0">
                   {trackCtrl && song && song.tracks.length > 0 && (
-                    <select
-                      aria-label={`Canal do instrumento ${meta.label} no palco Banda`}
-                      value={trackCtrl.selectedId ?? ''}
-                      onChange={(e) => trackCtrl.onSelect(e.target.value)}
-                      onMouseDown={(e) => e.stopPropagation()}
-                      className="max-w-[132px] h-5 px-1.5 text-[10px] font-medium text-[#D8DFEC] bg-[#151A25] hover:bg-[#1C2332] border border-[#262F42] rounded cursor-pointer truncate focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-500"
-                    >
-                      {song.tracks.map((track) => (
-                        <option
-                          key={track.id}
-                          value={track.id}
-                          className="bg-[#11141A] text-[#F3F5F8]"
-                        >
-                          CH{String(track.channel + 1).padStart(2, '0')} · {track.instrumentName}
-                        </option>
-                      ))}
-                    </select>
+                    <MultiChannelSelector
+                      id={`band-${instrumentId}-channel-select`}
+                      ariaLabel={`Canais do instrumento ${meta.label} no palco Banda`}
+                      tracks={song.tracks}
+                      selectedTrackIds={trackCtrl.selectedIds}
+                      onToggleTrack={trackCtrl.onToggle}
+                      onSetAllTracks={trackCtrl.onSetAll}
+                      compact
+                      align={col === 1 ? 'left' : 'right'}
+                      placement={row === 3 ? 'top' : 'bottom'}
+                    />
                   )}
 
                   <button
@@ -488,7 +524,7 @@ export function BandStageVisualizer({
               </div>
 
               {/* Embedded Live Visualizer Surface */}
-              <div className="relative flex-1 min-h-0 w-full flex flex-col">
+              <div className="relative flex-1 min-h-0 w-full flex flex-col overflow-hidden rounded-b-md">
                 {renderInstrumentBody(instrumentId)}
 
                 {/* Accessible Swap Target Overlay when another tile is being moved */}

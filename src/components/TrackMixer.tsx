@@ -1,8 +1,13 @@
-import { Eye, EyeOff, FileAudio, Music2, RotateCcw, Upload, Volume2, VolumeX } from 'lucide-react';
+import { Eye, EyeOff, FileAudio, Music2, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import type { MidiTrackData, ParsedMidiSong, TrackMixerState } from '../types/midi';
 import { GM_INSTRUMENT_GROUPS } from '../utils/generalMidi';
 import type { VisualizerMode } from '../utils/highwayProjection';
+import {
+  INSTRUMENT_MODEL_META,
+  type InstrumentModelId,
+} from '../utils/instrumentModelMapping';
 import { isTrackAudible } from '../utils/midiLogic';
+import { InstrumentModelIcon } from './InstrumentModelIcon';
 
 interface TrackMixerProps {
   song: ParsedMidiSong | null;
@@ -10,14 +15,19 @@ interface TrackMixerProps {
   activeTrackIds: Set<string>;
   isDragOver: boolean;
   visualizerMode: VisualizerMode;
-  selectedHighwayTrackId: string | null;
+  useModelTrackSelection?: boolean;
+  selectedModelTrackIds: readonly string[];
+  trackModelMap: Record<string, InstrumentModelId>;
+  activeModelView?: InstrumentModelId | null;
+  activeModelTrackIds?: readonly string[];
   compact?: boolean;
-  onImportClick: () => void;
   onLoadExample: () => void;
   onToggleMute: (trackId: string) => void;
   onToggleSolo: (trackId: string) => void;
   onTogglePianoVisible: (trackId: string) => void;
-  onSelectHighwayTrack: (trackId: string) => void;
+  onToggleModelTrack: (trackId: string) => void;
+  onSetAllModelTracks: (selectAll: boolean) => void;
+  onOpenTrackModel: (trackId: string, model: InstrumentModelId) => void;
   onVolumeChange: (trackId: string, volume: number) => void;
   onInstrumentChange: (trackId: string, programNumber: number, isPercussion: boolean) => void;
   onSetAllPianoVisible: (visible: boolean) => void;
@@ -29,14 +39,19 @@ export function TrackMixer({
   activeTrackIds,
   isDragOver,
   visualizerMode,
-  selectedHighwayTrackId,
+  useModelTrackSelection = false,
+  selectedModelTrackIds,
+  trackModelMap,
+  activeModelView = null,
+  activeModelTrackIds = [],
   compact = false,
-  onImportClick,
   onLoadExample,
   onToggleMute,
   onToggleSolo,
   onTogglePianoVisible,
-  onSelectHighwayTrack,
+  onToggleModelTrack,
+  onSetAllModelTracks,
+  onOpenTrackModel,
   onVolumeChange,
   onInstrumentChange,
   onSetAllPianoVisible,
@@ -59,10 +74,10 @@ export function TrackMixer({
             Arraste um arquivo MIDI para começar
           </h1>
           <p className="mt-2 text-sm text-[#9AA4B8] max-w-md mx-auto leading-relaxed">
-            Separe automaticamente canais e instrumentos General MIDI, ajuste tom e velocidade em tempo real e acompanhe cada nota no teclado de 5 oitavas abaixo.
+            Separe automaticamente canais e instrumentos General MIDI, ajuste tom e velocidade em tempo real e escolha Modelos ou Estúdio pelo menu à esquerda.
           </p>
 
-          <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
+          <div className="mt-6 flex items-center justify-center">
             <button
               type="button"
               onClick={onLoadExample}
@@ -71,42 +86,46 @@ export function TrackMixer({
               <Music2 className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Carregar Música Exemplo</span>
             </button>
-
-            <button
-              type="button"
-              onClick={onImportClick}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-[#EEF1F6] bg-[#1F2531] hover:bg-[#2A3140] border border-[#2E3545] rounded-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-            >
-              <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>Selecionar arquivo .mid</span>
-            </button>
           </div>
 
           <p className="mt-5 text-xs text-[#6E788C]">
-            Formatos suportados: .mid e .midi · Você também pode tocar o piano abaixo usando o mouse ou o teclado do computador.
+            Formatos suportados: .mid e .midi · Use o menu à esquerda para abrir Minha Coleção, Modelos ou Estúdio.
           </p>
         </div>
       </div>
     );
   }
 
-  const isSingleChannelVisual =
-    visualizerMode === 'highway' ||
-    visualizerMode === 'path' ||
-    visualizerMode === 'drums' ||
-    visualizerMode === 'voice' ||
-    visualizerMode === 'guitar' ||
-    visualizerMode === 'bass';
+  const selectedModelSet = new Set(selectedModelTrackIds);
+  const activeModelTrackSet = new Set(activeModelTrackIds);
   const isPathMode = visualizerMode === 'path';
+  const isHighwayMode = visualizerMode === 'highway';
   const isDrumsMode = visualizerMode === 'drums';
   const isVoiceMode = visualizerMode === 'voice';
   const isGuitarMode = visualizerMode === 'guitar';
   const isBassMode = visualizerMode === 'bass';
-  const visibleCount = isSingleChannelVisual
-    ? selectedHighwayTrackId
-      ? 1
-      : 0
+  const isPianoModelMode = useModelTrackSelection && visualizerMode === 'piano';
+
+  const visibleCount = useModelTrackSelection
+    ? song.tracks.filter((t) => selectedModelSet.has(t.id)).length
     : song.tracks.filter((t) => mixerMap[t.id]?.visibleOnPiano).length;
+
+  const channelPlural = visibleCount === 1 ? 'canal' : 'canais';
+  const selectionSummaryText = useModelTrackSelection
+    ? isGuitarMode
+      ? `${visibleCount} ${channelPlural} na Guitarra`
+      : isBassMode
+        ? `${visibleCount} ${channelPlural} no Baixo`
+        : isVoiceMode
+          ? `${visibleCount} ${channelPlural} na Voz`
+          : isDrumsMode
+            ? `${visibleCount} ${channelPlural} na Bateria`
+            : isPianoModelMode
+              ? `${visibleCount} ${channelPlural} no Piano`
+              : isPathMode
+                ? `${visibleCount} ${channelPlural} no Caminho Musical`
+                : `${visibleCount} ${channelPlural} na Pista 3D`
+    : `${visibleCount} no piano`;
 
   return (
     <div
@@ -122,43 +141,40 @@ export function TrackMixer({
           <h2 className="text-sm font-semibold text-[#EEF1F6]">
             Mixer de Canais e Instrumentos
           </h2>
-          <span className="text-xs text-[#8E98AB] font-mono tabular-nums">
+          <span
+            data-testid="mixer-selection-summary"
+            className="text-xs text-[#8E98AB] font-mono tabular-nums"
+          >
             {song.tracks.length} {song.tracks.length === 1 ? 'faixa' : 'faixas'} ·{' '}
-            {isGuitarMode
-              ? '1 instrumento exclusivo na Guitarra'
-              : isBassMode
-                ? '1 instrumento exclusivo no Baixo'
-                : isVoiceMode
-                  ? '1 instrumento exclusivo na Voz'
-                  : isDrumsMode
-                    ? '1 instrumento exclusivo na Bateria'
-                    : isPathMode
-                      ? '1 canal exclusivo no Caminho Musical'
-                      : isSingleChannelVisual
-                        ? '1 canal exclusivo na pista 3D'
-                        : `${visibleCount} no piano`}
+            {selectionSummaryText}
           </span>
         </div>
 
-        {!isSingleChannelVisual && (
-          <div className="flex items-center gap-3 text-xs">
-            <button
-              type="button"
-              onClick={() => onSetAllPianoVisible(true)}
-              className="text-[#9AA4B8] hover:text-amber-400 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded px-1 py-0.5"
-            >
-              Mostrar todos no piano
-            </button>
-            <span className="text-[#2E3545]" aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => onSetAllPianoVisible(false)}
-              className="text-[#9AA4B8] hover:text-[#F3F5F8] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded px-1 py-0.5"
-            >
-              Ocultar todos
-            </button>
-          </div>
-        )}
+        <div className="flex items-center gap-3 text-xs">
+          <button
+            type="button"
+            onClick={() =>
+              useModelTrackSelection
+                ? onSetAllModelTracks(true)
+                : onSetAllPianoVisible(true)
+            }
+            className="text-[#9AA4B8] hover:text-amber-400 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded px-1 py-0.5"
+          >
+            {useModelTrackSelection ? 'Selecionar todos' : 'Mostrar todos no piano'}
+          </button>
+          <span className="text-[#2E3545]" aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() =>
+              useModelTrackSelection
+                ? onSetAllModelTracks(false)
+                : onSetAllPianoVisible(false)
+            }
+            className="text-[#9AA4B8] hover:text-[#F3F5F8] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded px-1 py-0.5"
+          >
+            {useModelTrackSelection ? 'Limpar seleção' : 'Ocultar todos'}
+          </button>
+        </div>
       </div>
 
       {/* Scrollable Track Rows */}
@@ -167,34 +183,44 @@ export function TrackMixer({
         className="flex-1 min-h-0 overflow-y-auto studio-scroll divide-y divide-[#1C2029]"
       >
         {song.tracks.map((track) => {
-          const isVisualSelected = isSingleChannelVisual
-            ? selectedHighwayTrackId === track.id
+          const isVisualSelected = useModelTrackSelection
+            ? selectedModelSet.has(track.id)
             : Boolean(mixerMap[track.id]?.visibleOnPiano);
-          const toggleLabel = isGuitarMode
-            ? isVisualSelected
-              ? 'Ativo na Guitarra'
-              : 'Usar na Guitarra'
-            : isBassMode
+          const toggleLabel = useModelTrackSelection
+            ? isGuitarMode
               ? isVisualSelected
-                ? 'Ativo no Baixo'
-                : 'Usar no Baixo'
-              : isVoiceMode
+                ? 'Ativo na Guitarra'
+                : 'Usar na Guitarra'
+              : isBassMode
                 ? isVisualSelected
-                  ? 'Ativo na Voz'
-                  : 'Usar na Voz'
-                : isDrumsMode
+                  ? 'Ativo no Baixo'
+                  : 'Usar no Baixo'
+                : isVoiceMode
                   ? isVisualSelected
-                    ? 'Ativo na Bateria'
-                    : 'Usar na Bateria'
-                  : isPathMode
+                    ? 'Ativo na Voz'
+                    : 'Usar na Voz'
+                  : isDrumsMode
                     ? isVisualSelected
-                      ? 'Ativo no Caminho'
-                      : 'Exibir no Caminho'
-                    : isSingleChannelVisual
+                      ? 'Ativo na Bateria'
+                      : 'Usar na Bateria'
+                    : isPianoModelMode
                       ? isVisualSelected
-                        ? 'Ativo na Pista'
-                        : 'Exibir na Pista'
-                      : 'Visualizar no Piano';
+                        ? 'Ativo no Piano'
+                        : 'Usar no Piano'
+                      : isPathMode
+                        ? isVisualSelected
+                          ? 'Ativo no Caminho'
+                          : 'Exibir no Caminho'
+                        : isHighwayMode
+                          ? isVisualSelected
+                            ? 'Ativo na Pista'
+                            : 'Exibir na Pista'
+                          : 'Visualizar no Piano'
+            : 'Visualizar no Piano';
+
+          const assignedModel: InstrumentModelId = trackModelMap[track.id] ?? 'piano';
+          const isModelButtonActive =
+            activeModelView === assignedModel && activeModelTrackSet.has(track.id);
 
           return (
             <TrackRow
@@ -211,14 +237,17 @@ export function TrackMixer({
               audible={isTrackAudible(track.id, mixerMap)}
               isSounding={activeTrackIds.has(track.id)}
               isVisualSelected={isVisualSelected}
+              assignedModel={assignedModel}
+              isModelButtonActive={isModelButtonActive}
               toggleButtonLabel={toggleLabel}
               onToggleMute={() => onToggleMute(track.id)}
               onToggleSolo={() => onToggleSolo(track.id)}
               onToggleVisual={() =>
-                isSingleChannelVisual
-                  ? onSelectHighwayTrack(track.id)
+                useModelTrackSelection
+                  ? onToggleModelTrack(track.id)
                   : onTogglePianoVisible(track.id)
               }
+              onOpenModel={() => onOpenTrackModel(track.id, assignedModel)}
               onVolumeChange={(v) => onVolumeChange(track.id, v)}
               onInstrumentChange={(program, isPercussion) =>
                 onInstrumentChange(track.id, program, isPercussion)
@@ -237,10 +266,13 @@ interface TrackRowProps {
   audible: boolean;
   isSounding: boolean;
   isVisualSelected: boolean;
+  assignedModel: InstrumentModelId;
+  isModelButtonActive: boolean;
   toggleButtonLabel: string;
   onToggleMute: () => void;
   onToggleSolo: () => void;
   onToggleVisual: () => void;
+  onOpenModel: () => void;
   onVolumeChange: (volume: number) => void;
   onInstrumentChange: (programNumber: number, isPercussion: boolean) => void;
 }
@@ -251,14 +283,18 @@ function TrackRow({
   audible,
   isSounding,
   isVisualSelected,
+  assignedModel,
+  isModelButtonActive,
   toggleButtonLabel,
   onToggleMute,
   onToggleSolo,
   onToggleVisual,
+  onOpenModel,
   onVolumeChange,
   onInstrumentChange,
 }: TrackRowProps) {
   const volumePercent = Math.round(state.volume * 100);
+  const modelMeta = INSTRUMENT_MODEL_META[assignedModel];
   const trackDisplayLabel = track.customName
     ? `${track.instrumentName} (${track.customName})`
     : track.instrumentName;
@@ -304,6 +340,23 @@ function TrackRow({
               }}
             />
           </div>
+
+          <button
+            type="button"
+            data-testid={`track-model-btn-${track.id}`}
+            data-model={assignedModel}
+            aria-label={`Abrir modelo ${modelMeta.label} para ${trackDisplayLabel}`}
+            title={`Modelo ${modelMeta.label} — clique para abrir com ${trackDisplayLabel}`}
+            onClick={onOpenModel}
+            className={`w-9 h-9 inline-flex items-center justify-center rounded-md border transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+              isModelButtonActive
+                ? 'bg-[#1F2636] border-amber-400/75 shadow-[inset_0_0_0_1px_rgba(245,158,11,0.2)]'
+                : 'bg-[#161B24] border-[#283040] hover:bg-[#1E2534] hover:border-[#3E4B64]'
+            }`}
+            style={{ color: modelMeta.accentColor }}
+          >
+            <InstrumentModelIcon model={assignedModel} className="w-[18px] h-[18px] shrink-0" />
+          </button>
         </div>
 
         <div className="min-w-0 flex-1">
@@ -358,6 +411,7 @@ function TrackRow({
             Canal {track.channel + 1} · {track.noteCount}{' '}
             {track.noteCount === 1 ? 'nota' : 'notas'}
             {!track.isPercussion && ` · GM #${track.programNumber + 1}`}
+            {' · '}Modelo {modelMeta.label}
             {isInstrumentModified && ' · Modificado'}
           </p>
         </div>

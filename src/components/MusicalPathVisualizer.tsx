@@ -8,16 +8,19 @@ import {
   type MusicalPathStep,
   type PathPlatform,
 } from '../utils/musicalPathLogic';
+import { MultiChannelSelector } from './MultiChannelSelector';
 
 interface MusicalPathVisualizerProps {
   song: ParsedMidiSong | null;
-  selectedTrackId: string | null;
-  onSelectTrack: (trackId: string) => void;
+  selectedTrackIds: readonly string[];
+  onToggleTrack: (trackId: string) => void;
+  onSetAllTracks: (selectAll: boolean) => void;
   currentTime: number;
   isPlaying: boolean;
   transpose: number;
   getLiveSongTime: () => number;
   onLoadExample: () => void;
+  embedded?: boolean;
 }
 
 interface PathParticle {
@@ -65,22 +68,24 @@ const LOOKAHEAD_SEC = 4.35;
 
 export function MusicalPathVisualizer({
   song,
-  selectedTrackId,
-  onSelectTrack,
+  selectedTrackIds,
+  onToggleTrack,
+  onSetAllTracks,
   currentTime,
   isPlaying,
   transpose,
   getLiveSongTime,
   onLoadExample,
+  embedded = false,
 }: MusicalPathVisualizerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Precompute 3D platform steps only when song, selected channel, or transpose changes
+  // Precompute 3D platform steps only when song, selected channels, or transpose changes
   const steps = useMemo<MusicalPathStep[]>(() => {
     if (!song) return [];
-    return buildMusicalPathSteps(song.tracks, selectedTrackId, transpose);
-  }, [song, selectedTrackId, transpose]);
+    return buildMusicalPathSteps(song.tracks, selectedTrackIds, transpose);
+  }, [song, selectedTrackIds, transpose]);
 
   // Persistent FX & smooth camera refs (never wiped by React renders)
   const particlesRef = useRef<PathParticle[]>([]);
@@ -907,66 +912,45 @@ export function MusicalPathVisualizer({
     };
   }, []);
 
-  const selectedTrack = song?.tracks.find((t) => t.id === selectedTrackId) ?? null;
-
   return (
     <section
       aria-label="Apresentação visual automática em Caminho Musical 3D"
       data-testid="musical-path-section"
       data-step-count={steps.length}
-      data-selected-track={selectedTrack?.id ?? ''}
-      className="flex-1 min-h-0 flex flex-col bg-[#06080E] border-t border-[#242934] relative overflow-hidden"
+      data-selected-track={selectedTrackIds[0] ?? ''}
+      data-selected-tracks={selectedTrackIds.join(',')}
+      className={`flex-1 min-h-0 flex flex-col bg-[#06080E] relative overflow-hidden ${
+        embedded ? '' : 'border-t border-[#242934]'
+      }`}
     >
-      {/* Top Stage Header Bar: Single-Channel Selector */}
-      <div className="shrink-0 px-3 sm:px-5 py-2 border-b border-[#1B202B] bg-[#10131A]/95 flex flex-wrap items-center justify-between gap-2 z-10">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Waypoints className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-          <span className="text-xs font-semibold text-[#EEF1F6] whitespace-nowrap">
-            Caminho Musical 3D
-          </span>
-          <span className="text-[#2E3545] hidden sm:inline" aria-hidden="true">·</span>
-          <span className="text-xs text-[#8E98AB] font-mono tabular-nums hidden sm:inline whitespace-nowrap">
-            {steps.length} {steps.length === 1 ? 'plataforma' : 'plataformas'} · percurso automático
-          </span>
-        </div>
-
-        {/* Dedicated Single-Channel Selector (works even when Mixer is hidden) */}
-        {song && song.tracks.length > 0 && (
-          <div className="flex items-center gap-2 min-w-0">
-            <label
-              htmlFor="path-channel-select"
-              className="text-xs text-[#8E98AB] whitespace-nowrap shrink-0"
-            >
-              Canal no Caminho
-            </label>
-            {selectedTrack && (
-              <span
-                className="w-2.5 h-2.5 rounded-sm shrink-0"
-                style={{ backgroundColor: selectedTrack.color }}
-                aria-hidden="true"
-              />
-            )}
-            <select
-              id="path-channel-select"
-              aria-label="Selecionar canal exibido no Caminho Musical"
-              value={selectedTrackId ?? ''}
-              onChange={(e) => onSelectTrack(e.target.value)}
-              className="max-w-[280px] px-2.5 py-1 text-xs font-semibold text-[#F3F5F8] bg-[#161B24] hover:bg-[#1C222E] border border-[#283040] hover:border-[#39445A] rounded-md transition-colors cursor-pointer truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-            >
-              {song.tracks.map((track) => (
-                <option
-                  key={track.id}
-                  value={track.id}
-                  className="bg-[#11141A] text-[#F3F5F8]"
-                >
-                  CH{String(track.channel + 1).padStart(2, '0')} · {track.instrumentName}
-                  {track.customName ? ` (${track.customName})` : ''} · {track.noteCount} notas
-                </option>
-              ))}
-            </select>
+      {/* Top Stage Header Bar: Multi-Channel Selector */}
+      {!embedded && (
+        <div className="shrink-0 px-3 sm:px-5 py-2 border-b border-[#1B202B] bg-[#10131A]/95 flex flex-wrap items-center justify-between gap-2 z-20">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Waypoints className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+            <span className="text-xs font-semibold text-[#EEF1F6] whitespace-nowrap">
+              Caminho Musical 3D
+            </span>
+            <span className="text-[#2E3545] hidden sm:inline" aria-hidden="true">·</span>
+            <span className="text-xs text-[#8E98AB] font-mono tabular-nums hidden sm:inline whitespace-nowrap">
+              {steps.length} {steps.length === 1 ? 'plataforma' : 'plataformas'} · percurso automático
+            </span>
           </div>
-        )}
-      </div>
+
+          {/* Dedicated Multi-Channel Selector (works even when Mixer is hidden) */}
+          {song && song.tracks.length > 0 && (
+            <MultiChannelSelector
+              id="path-channel-select"
+              label="Canais no Caminho"
+              ariaLabel="Selecionar canais exibidos no Caminho Musical"
+              tracks={song.tracks}
+              selectedTrackIds={selectedTrackIds}
+              onToggleTrack={onToggleTrack}
+              onSetAllTracks={onSetAllTracks}
+            />
+          )}
+        </div>
+      )}
 
       {/* Uninterrupted 3D Perspective Canvas Viewport */}
       <div ref={containerRef} className="relative flex-1 min-h-0 w-full">

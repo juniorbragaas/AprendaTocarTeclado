@@ -1,4 +1,8 @@
 import type { MidiTrackData } from '../types/midi';
+import {
+  resolveSelectedTracks,
+  type TrackSelection,
+} from './channelSelectionLogic';
 import { HIGHWAY_NOTE_LANES, getLaneIndexForMidi } from './highwayProjection';
 import { midiToNoteName, transposeMidiNote } from './midiLogic';
 
@@ -89,47 +93,69 @@ export function computeMouthOpenness(
 const VOICE_GLYPHS: readonly ('♪' | '♫' | '♩' | '𝄞')[] = ['♪', '♫', '♩', '♫', '♪', '𝄞'];
 
 /**
- * Precomputes all chronological voice note events for ONE single selected channel.
+ * Precomputes all chronological voice note events across one or more selected channels.
  */
 export function buildVoiceNoteEvents(
   tracks: MidiTrackData[],
-  selectedTrackId: string | null,
+  selectedTrackIds: TrackSelection,
   transpose: number
 ): { events: VoiceNoteEvent[]; minMidi: number; maxMidi: number } {
-  if (!selectedTrackId) {
-    return { events: [], minMidi: 48, maxMidi: 72 };
-  }
-  const track = tracks.find((t) => t.id === selectedTrackId);
-  if (!track || track.notes.length === 0) {
+  const targetTracks = resolveSelectedTracks(tracks, selectedTrackIds);
+  if (targetTracks.length === 0) {
     return { events: [], minMidi: 48, maxMidi: 72 };
   }
 
-  const transposedMidis = track.notes.map((n) =>
-    transposeMidiNote(n.midi, transpose, track.isPercussion)
-  );
+  const rawEntries: Array<{
+    uid: string;
+    midi: number;
+    time: number;
+    duration: number;
+    velocity: number;
+    trackColor: string;
+  }> = [];
+
   let minMidi = 127;
   let maxMidi = 0;
-  for (const m of transposedMidis) {
-    if (m < minMidi) minMidi = m;
-    if (m > maxMidi) maxMidi = m;
-  }
-  const effectiveSpan = Math.max(12, maxMidi - minMidi);
 
-  const events: VoiceNoteEvent[] = track.notes.map((n, idx) => {
-    const midi = transposedMidis[idx];
-    const pitchNorm = Math.max(0, Math.min(1, (midi - minMidi) / effectiveSpan));
-    const laneIdx = getLaneIndexForMidi(midi) % HIGHWAY_NOTE_LANES.length;
-    const color = HIGHWAY_NOTE_LANES[laneIdx]?.color ?? track.color;
-    const duration = Math.max(0.08, n.duration);
+  for (const track of targetTracks) {
+    for (const n of track.notes) {
+      const midi = transposeMidiNote(n.midi, transpose, track.isPercussion);
+      if (midi < minMidi) minMidi = midi;
+      if (midi > maxMidi) maxMidi = midi;
+      rawEntries.push({
+        uid: `${track.id}:${n.id}`,
+        midi,
+        time: n.time,
+        duration: Math.max(0.08, n.duration),
+        velocity: n.velocity,
+        trackColor: track.color,
+      });
+    }
+  }
+
+  if (rawEntries.length === 0) {
+    return { events: [], minMidi: 48, maxMidi: 72 };
+  }
+
+  rawEntries.sort((a, b) => a.time - b.time || a.midi - b.midi);
+  const effectiveSpan = Math.max(12, maxMidi - minMidi);
+  const useTrackColors = targetTracks.length > 1;
+
+  const events: VoiceNoteEvent[] = rawEntries.map((entry, idx) => {
+    const pitchNorm = Math.max(0, Math.min(1, (entry.midi - minMidi) / effectiveSpan));
+    const laneIdx = getLaneIndexForMidi(entry.midi) % HIGHWAY_NOTE_LANES.length;
+    const color = useTrackColors
+      ? entry.trackColor
+      : HIGHWAY_NOTE_LANES[laneIdx]?.color ?? entry.trackColor;
 
     return {
-      uid: `${track.id}:${n.id}`,
-      midi,
-      noteName: midiToNoteName(midi),
-      time: n.time,
-      endTime: n.time + duration,
-      duration,
-      velocity: n.velocity,
+      uid: entry.uid,
+      midi: entry.midi,
+      noteName: midiToNoteName(entry.midi),
+      time: entry.time,
+      endTime: entry.time + entry.duration,
+      duration: entry.duration,
+      velocity: entry.velocity,
       color,
       pitchNorm,
       glyph: VOICE_GLYPHS[idx % VOICE_GLYPHS.length],

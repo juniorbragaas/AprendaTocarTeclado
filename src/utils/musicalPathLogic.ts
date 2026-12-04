@@ -1,4 +1,8 @@
 import type { MidiTrackData } from '../types/midi';
+import {
+  resolveSelectedTracks,
+  type TrackSelection,
+} from './channelSelectionLogic';
 import { HIGHWAY_NOTE_LANES, getLaneIndexForMidi } from './highwayProjection';
 import { midiToNoteName, transposeMidiNote } from './midiLogic';
 
@@ -83,48 +87,55 @@ export const PATH_PITCH_ELEVATION = 0.22;
 export const PARALLEL_PLATFORM_SPACING = 2.15;
 
 /**
- * Builds chronological 3D platform steps from a single selected MIDI channel.
+ * Builds chronological 3D platform steps across one or more selected MIDI channels.
  * - Position, height, and inter-platform distance are directly calculated from MIDI timing and pitch.
  * - Platforms naturally cascade top-to-bottom and horizontally across the 3D scene.
  * - Simultaneous notes (within 32ms) generate cleanly spaced parallel platforms.
  */
 export function buildMusicalPathSteps(
   tracks: MidiTrackData[],
-  selectedTrackId: string | null,
+  selectedTrackIds: TrackSelection,
   transpose: number
 ): MusicalPathStep[] {
-  if (!selectedTrackId) return [];
-  const track = tracks.find((t) => t.id === selectedTrackId);
-  if (!track || track.notes.length === 0) return [];
+  const targetTracks = resolveSelectedTracks(tracks, selectedTrackIds);
+  if (targetTracks.length === 0) return [];
 
-  // Compute median transposed pitch so the path stays centered vertically in the viewport
-  const transposedMidis = track.notes.map((n) =>
-    transposeMidiNote(n.midi, transpose, track.isPercussion)
-  );
-  const sortedMidis = [...transposedMidis].sort((a, b) => a - b);
-  const medianMidi = sortedMidis[Math.floor(sortedMidis.length / 2)] ?? 60;
-
-  // Group simultaneous notes into chord steps
   interface RawNoteEntry {
     uid: string;
     midi: number;
     time: number;
     duration: number;
     velocity: number;
+    trackColor: string;
   }
 
-  const groups: RawNoteEntry[][] = [];
-  for (let i = 0; i < track.notes.length; i++) {
-    const n = track.notes[i];
-    const midi = transposedMidis[i];
-    const entry: RawNoteEntry = {
-      uid: `${track.id}:${n.id}`,
-      midi,
-      time: n.time,
-      duration: Math.max(0.08, n.duration),
-      velocity: n.velocity,
-    };
+  const allEntries: RawNoteEntry[] = [];
+  for (const track of targetTracks) {
+    for (const n of track.notes) {
+      allEntries.push({
+        uid: `${track.id}:${n.id}`,
+        midi: transposeMidiNote(n.midi, transpose, track.isPercussion),
+        time: n.time,
+        duration: Math.max(0.08, n.duration),
+        velocity: n.velocity,
+        trackColor: track.color,
+      });
+    }
+  }
 
+  if (allEntries.length === 0) return [];
+
+  allEntries.sort((a, b) => a.time - b.time || a.midi - b.midi);
+
+  // Compute median transposed pitch so the path stays centered vertically in the viewport
+  const sortedMidis = allEntries.map((e) => e.midi).sort((a, b) => a - b);
+  const medianMidi = sortedMidis[Math.floor(sortedMidis.length / 2)] ?? 60;
+  const useTrackColors = targetTracks.length > 1;
+
+  // Group simultaneous notes into chord steps
+  const groups: RawNoteEntry[][] = [];
+  for (let i = 0; i < allEntries.length; i++) {
+    const entry = allEntries[i];
     const lastGroup = groups[groups.length - 1];
     if (lastGroup && Math.abs(entry.time - lastGroup[0].time) <= CHORD_WINDOW_SECONDS) {
       // Deduplicate identical simultaneous pitch in the same group
@@ -151,7 +162,9 @@ export function buildMusicalPathSteps(
 
     const platforms: PathPlatform[] = group.map((entry, pIdx) => {
       const laneIdx = getLaneIndexForMidi(entry.midi) % HIGHWAY_NOTE_LANES.length;
-      const color = HIGHWAY_NOTE_LANES[laneIdx]?.color ?? track.color;
+      const color = useTrackColors
+        ? entry.trackColor
+        : HIGHWAY_NOTE_LANES[laneIdx]?.color ?? entry.trackColor;
       const pitchOffsetY = Math.max(
         -3.6,
         Math.min(3.6, (entry.midi - medianMidi) * PATH_PITCH_ELEVATION)

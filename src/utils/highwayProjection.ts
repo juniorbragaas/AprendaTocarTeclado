@@ -1,4 +1,8 @@
 import type { MidiTrackData } from '../types/midi';
+import {
+  resolveSelectedTracks,
+  type TrackSelection,
+} from './channelSelectionLogic';
 import { midiToNoteName, transposeMidiNote } from './midiLogic';
 
 export type VisualizerMode =
@@ -151,58 +155,62 @@ export interface HighwayVisualNote {
 }
 
 /**
- * Collects notes strictly from ONE single selected channel for clean, focused 3D highway presentation.
+ * Collects notes across one or more selected channels for the 3D highway presentation.
  */
 export function collectSingleChannelHighwayNotes(
   tracks: MidiTrackData[],
-  selectedTrackId: string | null,
+  selectedTrackIds: TrackSelection,
   songTimeSeconds: number,
   transpose: number,
   lookaheadSeconds: number,
   lanes: readonly HighwayLaneSpec[] = HIGHWAY_NOTE_LANES
 ): HighwayVisualNote[] {
-  if (!selectedTrackId) return [];
-  const track = tracks.find((t) => t.id === selectedTrackId);
-  if (!track) return [];
+  const targetTracks = resolveSelectedTracks(tracks, selectedTrackIds);
+  if (targetTracks.length === 0) return [];
 
   const result: HighwayVisualNote[] = [];
   const laneCount = Math.max(1, lanes.length);
-  const notes = track.notes;
+  const useTrackColors = targetTracks.length > 1;
 
-  for (let i = 0; i < notes.length; i++) {
-    const note = notes[i];
-    const startTime = note.time;
-    const endTime = note.time + Math.max(note.duration, 0.05);
+  for (const track of targetTracks) {
+    const notes = track.notes;
+    for (let i = 0; i < notes.length; i++) {
+      const note = notes[i];
+      const startTime = note.time;
+      const endTime = note.time + Math.max(note.duration, 0.05);
 
-    if (startTime > songTimeSeconds + lookaheadSeconds) {
-      break;
+      if (startTime > songTimeSeconds + lookaheadSeconds) {
+        break;
+      }
+      if (endTime < songTimeSeconds - 0.06) {
+        continue;
+      }
+
+      const transposed = transposeMidiNote(note.midi, transpose, track.isPercussion);
+      const laneIndex = getLaneIndexForMidi(transposed) % laneCount;
+      const color = useTrackColors
+        ? track.color
+        : lanes[laneIndex]?.color ?? track.color;
+      const headT = (startTime - songTimeSeconds) / lookaheadSeconds;
+      const tailT = (endTime - songTimeSeconds) / lookaheadSeconds;
+      const isActiveNow = startTime <= songTimeSeconds && endTime >= songTimeSeconds;
+
+      result.push({
+        uid: `${track.id}:${note.id}`,
+        trackId: track.id,
+        midi: transposed,
+        noteName: midiToNoteName(transposed),
+        isSharp: isSharpMidi(transposed),
+        laneIndex,
+        color,
+        startTime,
+        endTime,
+        velocity: note.velocity,
+        headT,
+        tailT,
+        isActiveNow,
+      });
     }
-    if (endTime < songTimeSeconds - 0.06) {
-      continue;
-    }
-
-    const transposed = transposeMidiNote(note.midi, transpose, track.isPercussion);
-    const laneIndex = getLaneIndexForMidi(transposed) % laneCount;
-    const color = lanes[laneIndex]?.color ?? track.color;
-    const headT = (startTime - songTimeSeconds) / lookaheadSeconds;
-    const tailT = (endTime - songTimeSeconds) / lookaheadSeconds;
-    const isActiveNow = startTime <= songTimeSeconds && endTime >= songTimeSeconds;
-
-    result.push({
-      uid: `${track.id}:${note.id}`,
-      trackId: track.id,
-      midi: transposed,
-      noteName: midiToNoteName(transposed),
-      isSharp: isSharpMidi(transposed),
-      laneIndex,
-      color,
-      startTime,
-      endTime,
-      velocity: note.velocity,
-      headT,
-      tailT,
-      isActiveNow,
-    });
   }
 
   // Sort back-to-front (farthest depthT drawn first so closer notes cleanly overlap distant ones)

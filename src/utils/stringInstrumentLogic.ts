@@ -1,4 +1,8 @@
 import type { MidiTrackData } from '../types/midi';
+import {
+  resolveSelectedTracks,
+  type TrackSelection,
+} from './channelSelectionLogic';
 import { HIGHWAY_NOTE_LANES, getLaneIndexForMidi } from './highwayProjection';
 import { midiToNoteName, transposeMidiNote } from './midiLogic';
 
@@ -222,36 +226,62 @@ export interface StringNoteEvent {
 const STRING_GLYPHS: readonly ('♪' | '♫' | '♩' | '𝄞')[] = ['♪', '♫', '♩', '♫', '♪', '𝄞'];
 
 /**
- * Builds chronological string-instrument note events for ONE single selected channel.
+ * Builds chronological string-instrument note events across one or more selected channels.
  */
 export function buildStringNoteEvents(
   tracks: MidiTrackData[],
-  selectedTrackId: string | null,
+  selectedTrackIds: TrackSelection,
   transpose: number,
   variant: StringInstrumentVariant
 ): StringNoteEvent[] {
-  if (!selectedTrackId) return [];
-  const track = tracks.find((t) => t.id === selectedTrackId);
-  if (!track || track.notes.length === 0) return [];
+  const targetTracks = resolveSelectedTracks(tracks, selectedTrackIds);
+  if (targetTracks.length === 0) return [];
+
+  const mergedNotes: Array<{
+    uid: string;
+    midi: number;
+    time: number;
+    duration: number;
+    velocity: number;
+    trackColor: string;
+  }> = [];
+
+  for (const track of targetTracks) {
+    for (const n of track.notes) {
+      mergedNotes.push({
+        uid: `${track.id}:${n.id}`,
+        midi: transposeMidiNote(n.midi, transpose, track.isPercussion),
+        time: n.time,
+        duration: Math.max(0.08, n.duration),
+        velocity: Math.max(0.25, Math.min(1, n.velocity)),
+        trackColor: track.color,
+      });
+    }
+  }
+
+  if (mergedNotes.length === 0) return [];
+
+  mergedNotes.sort((a, b) => a.time - b.time || a.midi - b.midi);
+  const useTrackColors = targetTracks.length > 1;
 
   let prevFret: number | undefined;
-  return track.notes.map((n, idx) => {
-    const midi = transposeMidiNote(n.midi, transpose, track.isPercussion);
-    const placement = mapMidiToStringAndFret(midi, variant, prevFret);
+  return mergedNotes.map((entry, idx) => {
+    const placement = mapMidiToStringAndFret(entry.midi, variant, prevFret);
     prevFret = placement.fret;
 
-    const laneIdx = getLaneIndexForMidi(midi) % HIGHWAY_NOTE_LANES.length;
-    const color = HIGHWAY_NOTE_LANES[laneIdx]?.color ?? track.color;
-    const duration = Math.max(0.08, n.duration);
+    const laneIdx = getLaneIndexForMidi(entry.midi) % HIGHWAY_NOTE_LANES.length;
+    const color = useTrackColors
+      ? entry.trackColor
+      : HIGHWAY_NOTE_LANES[laneIdx]?.color ?? entry.trackColor;
 
     return {
-      uid: `${track.id}:${n.id}`,
-      midi,
-      noteName: midiToNoteName(midi),
-      time: n.time,
-      endTime: n.time + duration,
-      duration,
-      velocity: Math.max(0.25, Math.min(1, n.velocity)),
+      uid: entry.uid,
+      midi: entry.midi,
+      noteName: midiToNoteName(entry.midi),
+      time: entry.time,
+      endTime: entry.time + entry.duration,
+      duration: entry.duration,
+      velocity: entry.velocity,
       color,
       stringIndex: placement.stringIndex,
       fret: placement.fret,
