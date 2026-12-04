@@ -54,6 +54,24 @@ export function generateDemoMidiBytes(): Uint8Array {
   synthTrack.channel = 4;
   synthTrack.instrument.number = 81;
 
+  // Track 6: Standard Drum Kit (Ch 10 / index 9)
+  const drumTrack = midi.addTrack();
+  drumTrack.name = 'Bateria Groove';
+  drumTrack.channel = 9;
+  drumTrack.instrument.number = 0;
+
+  // Track 7: Alto Sax (Ch 6 / index 5, Program 65 — Instrumento de Sopro)
+  const saxTrack = midi.addTrack();
+  saxTrack.name = 'Sax Sopro';
+  saxTrack.channel = 5;
+  saxTrack.instrument.number = 65;
+
+  // Track 8: Overdriven Guitar (Ch 7 / index 6, Program 29 — Guitarra Solo)
+  const guitarTrack = midi.addTrack();
+  guitarTrack.name = 'Guitarra Solo';
+  guitarTrack.channel = 6;
+  guitarTrack.instrument.number = 29;
+
   // 8-bar progression played twice (16 bars total, ~34.3 seconds)
   // Am9 | Fmaj7 | Dm9 | E7sus4 -> E7 | Am9 | Fmaj7 | G6 | Em7 -> E7
   const chords: Array<{
@@ -258,9 +276,133 @@ export function generateDemoMidiBytes(): Uint8Array {
         }
       });
     }
+    // Neo-soul Drum Kit Groove (Kick 36, Snare 38, Hi-Hat 42, Ride 51, Crash 49, Toms 50/48/41)
+    for (let barIdx = 0; barIdx < 8; barIdx++) {
+      const bStart = passStart + barIdx * bar;
+
+      // Crash cymbal accent on phrase downbeats
+      if (barIdx === 0 || barIdx === 4) {
+        drumTrack.addNote({ midi: 49, time: bStart, duration: beat * 0.8, velocity: 0.86 });
+      }
+
+      // Kick drum pattern (1, 2.5, 3.5)
+      drumTrack.addNote({ midi: 36, time: bStart, duration: beat * 0.4, velocity: 0.92 });
+      drumTrack.addNote({ midi: 36, time: bStart + beat * 2.5, duration: beat * 0.4, velocity: 0.82 });
+      if (barIdx % 2 === 1) {
+        drumTrack.addNote({ midi: 36, time: bStart + beat * 3.5, duration: beat * 0.35, velocity: 0.78 });
+      }
+
+      // Snare backbeat on 2 and 4
+      drumTrack.addNote({ midi: 38, time: bStart + beat * 1, duration: beat * 0.35, velocity: 0.88 });
+      drumTrack.addNote({ midi: 38, time: bStart + beat * 3, duration: beat * 0.35, velocity: 0.9 });
+
+      // Hi-hat 8ths in pass 1, Ride cymbal 8ths in pass 2
+      const pulseCymbal = pass === 0 ? 42 : 51;
+      for (let eighth = 0; eighth < 8; eighth++) {
+        drumTrack.addNote({
+          midi: pulseCymbal,
+          time: bStart + eighth * (beat * 0.5),
+          duration: beat * 0.25,
+          velocity: eighth % 2 === 0 ? 0.68 : 0.48,
+        });
+      }
+
+      // Tom fill descending High Tom (50) -> Mid Tom (48) -> Floor Tom (41) at end of bars 3 & 7
+      if (barIdx === 3 || barIdx === 7) {
+        drumTrack.addNote({ midi: 50, time: bStart + beat * 3.25, duration: beat * 0.22, velocity: 0.84 });
+        drumTrack.addNote({ midi: 48, time: bStart + beat * 3.5, duration: beat * 0.22, velocity: 0.86 });
+        drumTrack.addNote({ midi: 41, time: bStart + beat * 3.75, duration: beat * 0.24, velocity: 0.9 });
+      }
+    }
+
+    // Expressive Alto Sax wind phrase ranging from deep warm A2/C3 up to soaring A5/C6
+    const saxPhrase: Array<{ barIdx: number; beatOff: number; midi: number; dur: number; vel: number }> = [
+      { barIdx: 0, beatOff: 0.0, midi: 45, dur: 1.4, vel: 0.78 }, // A2 (deep, tight mouth)
+      { barIdx: 0, beatOff: 1.5, midi: 52, dur: 0.8, vel: 0.80 }, // E3
+      { barIdx: 0, beatOff: 2.5, midi: 60, dur: 1.2, vel: 0.84 }, // C4 (mid)
+      { barIdx: 1, beatOff: 0.0, midi: 69, dur: 1.3, vel: 0.88 }, // A4
+      { barIdx: 1, beatOff: 1.5, midi: 76, dur: 1.5, vel: 0.92 }, // E5 (soaring high, wide open!)
+      { barIdx: 1, beatOff: 3.1, midi: 72, dur: 0.8, vel: 0.84 }, // C5
+      { barIdx: 2, beatOff: 0.0, midi: 50, dur: 1.3, vel: 0.78 }, // D3 (deep)
+      { barIdx: 2, beatOff: 1.5, midi: 57, dur: 0.9, vel: 0.82 }, // A3
+      { barIdx: 2, beatOff: 2.5, midi: 65, dur: 1.3, vel: 0.86 }, // F4
+      { barIdx: 3, beatOff: 0.0, midi: 71, dur: 1.2, vel: 0.88 }, // B4
+      { barIdx: 3, beatOff: 1.5, midi: 79, dur: 1.8, vel: 0.95 }, // G5 (high peak!)
+      { barIdx: 4, beatOff: 0.0, midi: 48, dur: 1.2, vel: 0.78 }, // C3 (deep)
+      { barIdx: 4, beatOff: 1.5, midi: 64, dur: 1.0, vel: 0.84 }, // E4
+      { barIdx: 4, beatOff: 2.75, midi: 76, dur: 1.1, vel: 0.90 }, // E5
+      { barIdx: 5, beatOff: 0.0, midi: 81, dur: 1.6, vel: 0.95 }, // A5 (soaring climax!)
+      { barIdx: 5, beatOff: 2.0, midi: 72, dur: 1.4, vel: 0.86 }, // C5
+      { barIdx: 6, beatOff: 0.0, midi: 55, dur: 1.2, vel: 0.80 }, // G3
+      { barIdx: 6, beatOff: 1.5, midi: 67, dur: 1.2, vel: 0.86 }, // G4
+      { barIdx: 6, beatOff: 3.0, midi: 74, dur: 0.9, vel: 0.88 }, // D5
+      { barIdx: 7, beatOff: 0.0, midi: 76, dur: 1.5, vel: 0.92 }, // E5
+      { barIdx: 7, beatOff: 2.0, midi: 64, dur: 1.6, vel: 0.82 }, // E4
+    ];
+    for (const s of saxPhrase) {
+      saxTrack.addNote({
+        midi: s.midi,
+        time: passStart + s.barIdx * bar + s.beatOff * beat,
+        duration: s.dur * beat * 0.9,
+        velocity: s.vel,
+      });
+    }
+
+    // Expressive Electric Guitar rock-soul phrase spanning low open frets (E2/A2) up to high neck frets (E5/G5/A5)
+    const guitarPhrase: Array<{ barIdx: number; beatOff: number; midi: number; dur: number; vel: number }> = [
+      // Bar 0: Deep open-neck riff (headstock zone)
+      { barIdx: 0, beatOff: 0.0, midi: 45, dur: 0.75, vel: 0.84 }, // A2 (fret 0-2)
+      { barIdx: 0, beatOff: 0.75, midi: 40, dur: 0.65, vel: 0.82 }, // E2 (open low E!)
+      { barIdx: 0, beatOff: 1.5, midi: 52, dur: 0.75, vel: 0.85 }, // E3
+      { barIdx: 0, beatOff: 2.5, midi: 57, dur: 1.2, vel: 0.86 }, // A3 (mid-low)
+      // Bar 1: Climbing toward high frets closer to guitar body!
+      { barIdx: 1, beatOff: 0.0, midi: 64, dur: 0.6, vel: 0.86 }, // E4
+      { barIdx: 1, beatOff: 0.75, midi: 69, dur: 0.75, vel: 0.88 }, // A4
+      { barIdx: 1, beatOff: 1.5, midi: 76, dur: 1.2, vel: 0.94 }, // E5 (high fret near body!)
+      { barIdx: 1, beatOff: 2.8, midi: 79, dur: 1.0, vel: 0.95 }, // G5 (fret 15 near body!)
+      // Bar 2: Expressive descending-to-ascending lick
+      { barIdx: 2, beatOff: 0.0, midi: 50, dur: 0.85, vel: 0.82 }, // D3 (low fret)
+      { barIdx: 2, beatOff: 1.0, midi: 57, dur: 0.75, vel: 0.84 }, // A3
+      { barIdx: 2, beatOff: 2.0, midi: 62, dur: 0.8, vel: 0.86 }, // D4
+      { barIdx: 2, beatOff: 3.0, midi: 65, dur: 0.9, vel: 0.88 }, // F4
+      // Bar 3: High soaring bend climax near body
+      { barIdx: 3, beatOff: 0.0, midi: 71, dur: 0.85, vel: 0.9 }, // B4
+      { barIdx: 3, beatOff: 1.0, midi: 76, dur: 0.9, vel: 0.92 }, // E5
+      { barIdx: 3, beatOff: 2.0, midi: 81, dur: 1.7, vel: 0.96 }, // A5 (fret 17 close to body!)
+      // Bar 4: Low power groove back toward headstock
+      { barIdx: 4, beatOff: 0.0, midi: 45, dur: 0.9, vel: 0.85 }, // A2
+      { barIdx: 4, beatOff: 1.0, midi: 48, dur: 0.7, vel: 0.82 }, // C3
+      { barIdx: 4, beatOff: 2.0, midi: 55, dur: 0.85, vel: 0.84 }, // G3
+      { barIdx: 4, beatOff: 3.0, midi: 64, dur: 0.85, vel: 0.88 }, // E4
+      // Bar 5: High register rock melody
+      { barIdx: 5, beatOff: 0.0, midi: 77, dur: 1.0, vel: 0.92 }, // F5
+      { barIdx: 5, beatOff: 1.25, midi: 76, dur: 0.75, vel: 0.88 }, // E5
+      { barIdx: 5, beatOff: 2.25, midi: 81, dur: 1.4, vel: 0.96 }, // A5
+      // Bar 6: Mid-neck phrasing
+      { barIdx: 6, beatOff: 0.0, midi: 55, dur: 0.9, vel: 0.84 }, // G3
+      { barIdx: 6, beatOff: 1.0, midi: 67, dur: 0.9, vel: 0.88 }, // G4
+      { barIdx: 6, beatOff: 2.0, midi: 74, dur: 1.5, vel: 0.92 }, // D5
+      // Bar 7: High resolution & drop
+      { barIdx: 7, beatOff: 0.0, midi: 76, dur: 1.2, vel: 0.92 }, // E5
+      { barIdx: 7, beatOff: 1.5, midi: 71, dur: 0.9, vel: 0.86 }, // B4
+      { barIdx: 7, beatOff: 2.75, midi: 64, dur: 1.0, vel: 0.84 }, // E4
+    ];
+    for (const g of guitarPhrase) {
+      guitarTrack.addNote({
+        midi: g.midi,
+        time: passStart + g.barIdx * bar + g.beatOff * beat,
+        duration: g.dur * beat * 0.9,
+        velocity: g.vel,
+      });
+    }
+
+    // Add expressive higher bass melodic fills at bars 3 & 7 so Baixo showcases full-neck movement too
+    bassTrack.addNote({ midi: 52, time: passStart + 3 * bar + 2.5 * beat, duration: beat * 0.65, velocity: 0.86 }); // E3
+    bassTrack.addNote({ midi: 55, time: passStart + 3 * bar + 3.25 * beat, duration: beat * 0.65, velocity: 0.9 }); // G3 (high bass fret close to body!)
+    bassTrack.addNote({ midi: 57, time: passStart + 7 * bar + 2.5 * beat, duration: beat * 0.85, velocity: 0.92 }); // A3 (high bass fret!)
   }
 
-  // Final resolving Am9 chord at bar 16
+  // Final resolving Am9 chord + Guitar power chord + Crash & Kick hit at bar 16
   const endStart = 16 * bar;
   [45, 57, 60, 64, 67, 71, 76].forEach((n, idx) => {
     pianoTrack.addNote({
@@ -270,12 +412,22 @@ export function generateDemoMidiBytes(): Uint8Array {
       velocity: 0.72,
     });
   });
+  [45, 52, 57, 64].forEach((n, idx) => {
+    guitarTrack.addNote({
+      midi: n,
+      time: endStart + idx * 0.02,
+      duration: beat * 3.5,
+      velocity: 0.88,
+    });
+  });
   bassTrack.addNote({
     midi: 33, // A1
     time: endStart,
     duration: beat * 3.5,
     velocity: 0.85,
   });
+  drumTrack.addNote({ midi: 36, time: endStart, duration: beat * 0.5, velocity: 0.95 });
+  drumTrack.addNote({ midi: 49, time: endStart, duration: beat * 1.2, velocity: 0.9 });
 
   return midi.toArray();
 }

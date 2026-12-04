@@ -1,6 +1,7 @@
 import { Eye, EyeOff, FileAudio, Music2, RotateCcw, Upload, Volume2, VolumeX } from 'lucide-react';
 import type { MidiTrackData, ParsedMidiSong, TrackMixerState } from '../types/midi';
 import { GM_INSTRUMENT_GROUPS } from '../utils/generalMidi';
+import type { VisualizerMode } from '../utils/highwayProjection';
 import { isTrackAudible } from '../utils/midiLogic';
 
 interface TrackMixerProps {
@@ -8,11 +9,15 @@ interface TrackMixerProps {
   mixerMap: Record<string, TrackMixerState>;
   activeTrackIds: Set<string>;
   isDragOver: boolean;
+  visualizerMode: VisualizerMode;
+  selectedHighwayTrackId: string | null;
+  compact?: boolean;
   onImportClick: () => void;
   onLoadExample: () => void;
   onToggleMute: (trackId: string) => void;
   onToggleSolo: (trackId: string) => void;
   onTogglePianoVisible: (trackId: string) => void;
+  onSelectHighwayTrack: (trackId: string) => void;
   onVolumeChange: (trackId: string, volume: number) => void;
   onInstrumentChange: (trackId: string, programNumber: number, isPercussion: boolean) => void;
   onSetAllPianoVisible: (visible: boolean) => void;
@@ -23,11 +28,15 @@ export function TrackMixer({
   mixerMap,
   activeTrackIds,
   isDragOver,
+  visualizerMode,
+  selectedHighwayTrackId,
+  compact = false,
   onImportClick,
   onLoadExample,
   onToggleMute,
   onToggleSolo,
   onTogglePianoVisible,
+  onSelectHighwayTrack,
   onVolumeChange,
   onInstrumentChange,
   onSetAllPianoVisible,
@@ -81,38 +90,75 @@ export function TrackMixer({
     );
   }
 
-  const visibleCount = song.tracks.filter((t) => mixerMap[t.id]?.visibleOnPiano).length;
+  const isSingleChannelVisual =
+    visualizerMode === 'highway' ||
+    visualizerMode === 'path' ||
+    visualizerMode === 'drums' ||
+    visualizerMode === 'voice' ||
+    visualizerMode === 'guitar' ||
+    visualizerMode === 'bass';
+  const isPathMode = visualizerMode === 'path';
+  const isDrumsMode = visualizerMode === 'drums';
+  const isVoiceMode = visualizerMode === 'voice';
+  const isGuitarMode = visualizerMode === 'guitar';
+  const isBassMode = visualizerMode === 'bass';
+  const visibleCount = isSingleChannelVisual
+    ? selectedHighwayTrackId
+      ? 1
+      : 0
+    : song.tracks.filter((t) => mixerMap[t.id]?.visibleOnPiano).length;
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col bg-[#0D0F13]">
+    <div
+      className={
+        compact
+          ? 'h-[196px] sm:h-[222px] shrink-0 flex flex-col bg-[#0D0F13]'
+          : 'flex-1 min-h-0 flex flex-col bg-[#0D0F13]'
+      }
+    >
       {/* Mixer sub-header */}
-      <div className="shrink-0 px-4 sm:px-6 py-2.5 border-b border-[#1E232D] bg-[#11141A] flex flex-wrap items-center justify-between gap-2">
+      <div className="shrink-0 px-4 sm:px-6 py-2 border-b border-[#1E232D] bg-[#11141A] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <h2 className="text-sm font-semibold text-[#EEF1F6]">
             Mixer de Canais e Instrumentos
           </h2>
           <span className="text-xs text-[#8E98AB] font-mono tabular-nums">
-            {song.tracks.length} {song.tracks.length === 1 ? 'faixa' : 'faixas'} · {visibleCount} no piano
+            {song.tracks.length} {song.tracks.length === 1 ? 'faixa' : 'faixas'} ·{' '}
+            {isGuitarMode
+              ? '1 instrumento exclusivo na Guitarra'
+              : isBassMode
+                ? '1 instrumento exclusivo no Baixo'
+                : isVoiceMode
+                  ? '1 instrumento exclusivo na Voz'
+                  : isDrumsMode
+                    ? '1 instrumento exclusivo na Bateria'
+                    : isPathMode
+                      ? '1 canal exclusivo no Caminho Musical'
+                      : isSingleChannelVisual
+                        ? '1 canal exclusivo na pista 3D'
+                        : `${visibleCount} no piano`}
           </span>
         </div>
 
-        <div className="flex items-center gap-3 text-xs">
-          <button
-            type="button"
-            onClick={() => onSetAllPianoVisible(true)}
-            className="text-[#9AA4B8] hover:text-amber-400 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded px-1 py-0.5"
-          >
-            Mostrar todos no piano
-          </button>
-          <span className="text-[#2E3545]" aria-hidden="true">·</span>
-          <button
-            type="button"
-            onClick={() => onSetAllPianoVisible(false)}
-            className="text-[#9AA4B8] hover:text-[#F3F5F8] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded px-1 py-0.5"
-          >
-            Ocultar todos
-          </button>
-        </div>
+        {!isSingleChannelVisual && (
+          <div className="flex items-center gap-3 text-xs">
+            <button
+              type="button"
+              onClick={() => onSetAllPianoVisible(true)}
+              className="text-[#9AA4B8] hover:text-amber-400 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded px-1 py-0.5"
+            >
+              Mostrar todos no piano
+            </button>
+            <span className="text-[#2E3545]" aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => onSetAllPianoVisible(false)}
+              className="text-[#9AA4B8] hover:text-[#F3F5F8] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded px-1 py-0.5"
+            >
+              Ocultar todos
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Scrollable Track Rows */}
@@ -120,29 +166,66 @@ export function TrackMixer({
         data-testid="mixer-track-list"
         className="flex-1 min-h-0 overflow-y-auto studio-scroll divide-y divide-[#1C2029]"
       >
-        {song.tracks.map((track) => (
-          <TrackRow
-            key={track.id}
-            track={track}
-            state={
-              mixerMap[track.id] ?? {
-                muted: false,
-                solo: false,
-                visibleOnPiano: false,
-                volume: 0.82,
+        {song.tracks.map((track) => {
+          const isVisualSelected = isSingleChannelVisual
+            ? selectedHighwayTrackId === track.id
+            : Boolean(mixerMap[track.id]?.visibleOnPiano);
+          const toggleLabel = isGuitarMode
+            ? isVisualSelected
+              ? 'Ativo na Guitarra'
+              : 'Usar na Guitarra'
+            : isBassMode
+              ? isVisualSelected
+                ? 'Ativo no Baixo'
+                : 'Usar no Baixo'
+              : isVoiceMode
+                ? isVisualSelected
+                  ? 'Ativo na Voz'
+                  : 'Usar na Voz'
+                : isDrumsMode
+                  ? isVisualSelected
+                    ? 'Ativo na Bateria'
+                    : 'Usar na Bateria'
+                  : isPathMode
+                    ? isVisualSelected
+                      ? 'Ativo no Caminho'
+                      : 'Exibir no Caminho'
+                    : isSingleChannelVisual
+                      ? isVisualSelected
+                        ? 'Ativo na Pista'
+                        : 'Exibir na Pista'
+                      : 'Visualizar no Piano';
+
+          return (
+            <TrackRow
+              key={track.id}
+              track={track}
+              state={
+                mixerMap[track.id] ?? {
+                  muted: false,
+                  solo: false,
+                  visibleOnPiano: false,
+                  volume: 0.82,
+                }
               }
-            }
-            audible={isTrackAudible(track.id, mixerMap)}
-            isSounding={activeTrackIds.has(track.id)}
-            onToggleMute={() => onToggleMute(track.id)}
-            onToggleSolo={() => onToggleSolo(track.id)}
-            onTogglePianoVisible={() => onTogglePianoVisible(track.id)}
-            onVolumeChange={(v) => onVolumeChange(track.id, v)}
-            onInstrumentChange={(program, isPercussion) =>
-              onInstrumentChange(track.id, program, isPercussion)
-            }
-          />
-        ))}
+              audible={isTrackAudible(track.id, mixerMap)}
+              isSounding={activeTrackIds.has(track.id)}
+              isVisualSelected={isVisualSelected}
+              toggleButtonLabel={toggleLabel}
+              onToggleMute={() => onToggleMute(track.id)}
+              onToggleSolo={() => onToggleSolo(track.id)}
+              onToggleVisual={() =>
+                isSingleChannelVisual
+                  ? onSelectHighwayTrack(track.id)
+                  : onTogglePianoVisible(track.id)
+              }
+              onVolumeChange={(v) => onVolumeChange(track.id, v)}
+              onInstrumentChange={(program, isPercussion) =>
+                onInstrumentChange(track.id, program, isPercussion)
+              }
+            />
+          );
+        })}
       </div>
     </div>
   );
@@ -153,9 +236,11 @@ interface TrackRowProps {
   state: TrackMixerState;
   audible: boolean;
   isSounding: boolean;
+  isVisualSelected: boolean;
+  toggleButtonLabel: string;
   onToggleMute: () => void;
   onToggleSolo: () => void;
-  onTogglePianoVisible: () => void;
+  onToggleVisual: () => void;
   onVolumeChange: (volume: number) => void;
   onInstrumentChange: (programNumber: number, isPercussion: boolean) => void;
 }
@@ -165,9 +250,11 @@ function TrackRow({
   state,
   audible,
   isSounding,
+  isVisualSelected,
+  toggleButtonLabel,
   onToggleMute,
   onToggleSolo,
-  onTogglePianoVisible,
+  onToggleVisual,
   onVolumeChange,
   onInstrumentChange,
 }: TrackRowProps) {
@@ -278,14 +365,14 @@ function TrackRow({
 
       {/* Interactive Controls: Visualizar no Piano, Mute, Solo, Volume */}
       <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 shrink-0">
-        {/* Visualizar no Piano toggle */}
+        {/* Visualizar no Piano / Exibir na Pista (exclusivo) toggle */}
         <button
           type="button"
-          aria-pressed={state.visibleOnPiano}
-          aria-label={`Visualizar no Piano: ${trackDisplayLabel}`}
-          onClick={onTogglePianoVisible}
+          aria-pressed={isVisualSelected}
+          aria-label={`${toggleButtonLabel}: ${trackDisplayLabel}`}
+          onClick={onToggleVisual}
           className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
-            state.visibleOnPiano
+            isVisualSelected
               ? 'bg-[#1D222E] text-[#F3F5F8] border-[#384154]'
               : 'bg-[#141820] text-[#8E98AB] border-[#242934] hover:text-[#D5DBE6] hover:border-[#323A4A]'
           }`}
@@ -293,17 +380,17 @@ function TrackRow({
           <span
             className="w-2.5 h-2.5 rounded-sm shrink-0 transition-opacity"
             style={{
-              backgroundColor: state.visibleOnPiano ? track.color : '#384154',
-              opacity: state.visibleOnPiano ? 1 : 0.55,
+              backgroundColor: isVisualSelected ? track.color : '#384154',
+              opacity: isVisualSelected ? 1 : 0.55,
             }}
             aria-hidden="true"
           />
-          {state.visibleOnPiano ? (
+          {isVisualSelected ? (
             <Eye className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           ) : (
             <EyeOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           )}
-          <span>Visualizar no Piano</span>
+          <span>{toggleButtonLabel}</span>
         </button>
 
         {/* Mute (M) & Solo (S) */}

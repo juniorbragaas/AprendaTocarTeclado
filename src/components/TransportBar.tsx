@@ -1,15 +1,26 @@
 import {
+  AudioLines,
   BookmarkPlus,
   Check,
+  Drum,
+  Eye,
+  EyeOff,
+  Guitar,
+  LayoutGrid,
+  Mic,
   Minus,
   Music2,
   Pause,
+  Piano,
   Play,
   Plus,
   RotateCcw,
+  Sparkles,
   Square,
+  Waypoints,
 } from 'lucide-react';
 import type { ParsedMidiSong } from '../types/midi';
+import type { VisualizerMode } from '../utils/highwayProjection';
 import {
   MAX_SPEED,
   MAX_TRANSPOSE,
@@ -28,6 +39,8 @@ interface TransportBarProps {
   speed: number;
   transpose: number;
   justSaved: boolean;
+  visualizerMode: VisualizerMode;
+  instrumentsHidden: boolean;
   onPlayPause: () => void;
   onStop: () => void;
   onSeek: (timeSec: number) => void;
@@ -35,6 +48,8 @@ interface TransportBarProps {
   onTransposeChange: (semitones: number) => void;
   onLoadExample: () => void;
   onSaveToCollection: () => void;
+  onVisualizerModeChange: (mode: VisualizerMode) => void;
+  onToggleInstrumentsHidden: () => void;
 }
 
 export function TransportBar({
@@ -44,6 +59,8 @@ export function TransportBar({
   speed,
   transpose,
   justSaved,
+  visualizerMode,
+  instrumentsHidden,
   onPlayPause,
   onStop,
   onSeek,
@@ -51,6 +68,8 @@ export function TransportBar({
   onTransposeChange,
   onLoadExample,
   onSaveToCollection,
+  onVisualizerModeChange,
+  onToggleInstrumentsHidden,
 }: TransportBarProps) {
   const duration = song?.duration ?? 0;
   const effectiveBpm = computeEffectiveBpm(song?.baseBpm ?? 120, speed);
@@ -61,21 +80,173 @@ export function TransportBar({
       aria-label="Controles de reprodução, velocidade e tom"
       className="shrink-0 border-b border-[#242934] bg-[#151921] px-3 sm:px-6 py-2.5 space-y-2.5"
     >
-      {/* Row 1: Full-width readable Song Title + Example / Save Actions */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0 flex items-baseline gap-2.5 flex-wrap sm:flex-nowrap">
+      {/* Row 1: Song Title + 8-Model Selector + Hide Instruments + Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 max-w-[190px] 2xl:max-w-none flex items-baseline gap-2 flex-wrap sm:flex-nowrap">
           <p className="text-sm font-semibold text-[#F3F5F8] truncate">
             {song ? song.name : 'Nenhum arquivo carregado'}
           </p>
-          <span className="hidden sm:inline text-[#323A4A]" aria-hidden="true">·</span>
-          <p className="text-xs text-[#8E98AB] font-mono tabular-nums truncate">
+          <span className="hidden 2xl:inline text-[#323A4A]" aria-hidden="true">·</span>
+          <p className="text-xs text-[#8E98AB] font-mono tabular-nums truncate hidden 2xl:block">
             {song
               ? `${song.tracks.length} faixas · ${song.totalNotes} notas · ${song.baseBpm} BPM base`
               : 'Arraste um .mid ou carregue a música de exemplo'}
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {/* Visualization Model Selector (Default: Piano) */}
+          <div
+            role="group"
+            aria-label="Seletor de modelo visual"
+            className="inline-flex items-center gap-0.5 p-0.5 rounded-md bg-[#11141A] border border-[#262D3B] shrink-0"
+          >
+            <button
+              type="button"
+              aria-pressed={visualizerMode === 'piano'}
+              onClick={() => onVisualizerModeChange('piano')}
+              className={`inline-flex items-center gap-1 px-1.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                visualizerMode === 'piano'
+                  ? 'bg-amber-500 text-[#0D0F13] font-semibold'
+                  : 'text-[#9AA4B8] hover:text-[#F3F5F8]'
+              }`}
+            >
+              <Piano className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Piano</span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={visualizerMode === 'highway'}
+              onClick={() => onVisualizerModeChange('highway')}
+              className={`inline-flex items-center gap-1 px-1.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                visualizerMode === 'highway'
+                  ? 'bg-amber-500 text-[#0D0F13] font-semibold'
+                  : 'text-[#9AA4B8] hover:text-[#F3F5F8]'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Pista 3D</span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={visualizerMode === 'path'}
+              onClick={() => onVisualizerModeChange('path')}
+              className={`inline-flex items-center gap-1 px-1.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                visualizerMode === 'path'
+                  ? 'bg-amber-500 text-[#0D0F13] font-semibold'
+                  : 'text-[#9AA4B8] hover:text-[#F3F5F8]'
+              }`}
+            >
+              <Waypoints className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Caminho Musical</span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={visualizerMode === 'drums'}
+              onClick={() => onVisualizerModeChange('drums')}
+              className={`inline-flex items-center gap-1 px-1.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                visualizerMode === 'drums'
+                  ? 'bg-amber-500 text-[#0D0F13] font-semibold'
+                  : 'text-[#9AA4B8] hover:text-[#F3F5F8]'
+              }`}
+            >
+              <Drum className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Toque de Bateria</span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={visualizerMode === 'voice'}
+              onClick={() => onVisualizerModeChange('voice')}
+              className={`inline-flex items-center gap-1 px-1.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                visualizerMode === 'voice'
+                  ? 'bg-amber-500 text-[#0D0F13] font-semibold'
+                  : 'text-[#9AA4B8] hover:text-[#F3F5F8]'
+              }`}
+            >
+              <Mic className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Voz</span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={visualizerMode === 'guitar'}
+              onClick={() => onVisualizerModeChange('guitar')}
+              className={`inline-flex items-center gap-1 px-1.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                visualizerMode === 'guitar'
+                  ? 'bg-amber-500 text-[#0D0F13] font-semibold'
+                  : 'text-[#9AA4B8] hover:text-[#F3F5F8]'
+              }`}
+            >
+              <Guitar className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Guitarra</span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={visualizerMode === 'bass'}
+              onClick={() => onVisualizerModeChange('bass')}
+              className={`inline-flex items-center gap-1 px-1.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                visualizerMode === 'bass'
+                  ? 'bg-amber-500 text-[#0D0F13] font-semibold'
+                  : 'text-[#9AA4B8] hover:text-[#F3F5F8]'
+              }`}
+            >
+              <AudioLines className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Baixo</span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={visualizerMode === 'band'}
+              onClick={() => onVisualizerModeChange('band')}
+              className={`inline-flex items-center gap-1 px-1.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                visualizerMode === 'band'
+                  ? 'bg-amber-500 text-[#0D0F13] font-semibold'
+                  : 'text-[#9AA4B8] hover:text-[#F3F5F8]'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Banda</span>
+            </button>
+          </div>
+
+          {/* Hide / Show Instruments Mixer Button (hidden in Banda full-screen 3x3 mode) */}
+          {visualizerMode !== 'band' && (
+            <button
+              type="button"
+              aria-pressed={instrumentsHidden}
+              onClick={onToggleInstrumentsHidden}
+              title={
+                instrumentsHidden
+                  ? 'Mostrar painel de canais e instrumentos'
+                  : 'Ocultar painel de instrumentos para ampliar a visualização'
+              }
+              className={`inline-flex items-center gap-1.5 px-2 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                instrumentsHidden
+                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/45 hover:bg-amber-500/20'
+                  : 'bg-[#1F2531] hover:bg-[#2A3140] text-[#D5DBE6] border-[#2E3545]'
+              }`}
+            >
+              {instrumentsHidden ? (
+                <>
+                  <Eye className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="hidden 2xl:inline">Mostrar Instrumentos</span>
+                  <span className="2xl:hidden">Instrumentos</span>
+                </>
+              ) : (
+                <>
+                  <EyeOff className="w-3.5 h-3.5 text-[#9AA4B8] shrink-0" aria-hidden="true" />
+                  <span className="hidden 2xl:inline">Ocultar Instrumentos</span>
+                  <span className="2xl:hidden">Ocultar</span>
+                </>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onLoadExample}
@@ -83,8 +254,8 @@ export function TransportBar({
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#D5DBE6] bg-[#1F2531] hover:bg-[#2A3140] border border-[#2E3545] rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
           >
             <Music2 className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Carregar Exemplo</span>
-            <span className="sm:hidden">Exemplo</span>
+            <span className="hidden 2xl:inline">Carregar Exemplo</span>
+            <span className="2xl:hidden">Exemplo</span>
           </button>
 
           <button
@@ -107,8 +278,8 @@ export function TransportBar({
             ) : (
               <>
                 <BookmarkPlus className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline">Salvar na Coleção</span>
-                <span className="sm:hidden">Salvar</span>
+                <span className="hidden 2xl:inline">Salvar na Coleção</span>
+                <span className="2xl:hidden">Salvar</span>
               </>
             )}
           </button>

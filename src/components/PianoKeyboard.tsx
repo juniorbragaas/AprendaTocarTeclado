@@ -9,6 +9,7 @@ interface PianoKeyboardProps {
   onTogglePcKeyboard: () => void;
   onKeyDown: (midi: number) => void;
   onKeyUp: (midi: number) => void;
+  embedded?: boolean;
 }
 
 const WHITE_KEYS = FIVE_OCTAVE_KEYS.filter((k) => !k.isBlack);
@@ -34,6 +35,7 @@ export function PianoKeyboard({
   onTogglePcKeyboard,
   onKeyDown,
   onKeyUp,
+  embedded = false,
 }: PianoKeyboardProps) {
   const isPointerDownRef = useRef(false);
   const currentPointerMidiRef = useRef<number | null>(null);
@@ -90,6 +92,83 @@ export function PianoKeyboard({
   const aboveLabels = Array.from(new Set(activity.aboveRange.map((n) => n.noteName))).slice(0, 4);
   const hasBelow = belowLabels.length > 0;
   const hasAbove = aboveLabels.length > 0;
+
+  if (embedded) {
+    return (
+      <section
+        aria-label="Teclado de piano virtual de 5 oitavas (C2 a C7)"
+        data-testid="piano-section"
+        className="flex-1 min-h-0 h-full w-full flex flex-col bg-[#080A0F] select-none overflow-hidden"
+      >
+        {/* Compact live active-notes readout strip */}
+        <div className="shrink-0 px-2.5 py-1 bg-[#0C0F16] border-b border-[#1A202D] flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
+          <span
+            className={
+              hasBelow ? 'text-rose-300 font-semibold whitespace-nowrap' : 'text-[#5A657A] whitespace-nowrap'
+            }
+          >
+            {hasBelow ? `<C2 ${belowLabels[0]}` : 'C2'}
+          </span>
+          <span
+            data-testid="active-notes-readout"
+            className="text-[#E2E7F0] truncate text-center flex-1"
+          >
+            {activeNoteNames.length > 0 ? activeNoteNames.slice(0, 7).join(' · ') : '5 Oitavas · C2–C7'}
+          </span>
+          <span
+            className={
+              hasAbove ? 'text-sky-300 font-semibold whitespace-nowrap' : 'text-[#5A657A] whitespace-nowrap'
+            }
+          >
+            {hasAbove ? `>C7 ${aboveLabels[0]}` : 'C7'}
+          </span>
+        </div>
+
+        {/* Full-height proportional 61-key bed (zero horizontal scroll inside tile) */}
+        <div className="relative flex-1 min-h-0 w-full px-1.5 pt-1 pb-1.5 bg-[#07090E] flex flex-col">
+          {hasBelow && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute left-0 top-1 bottom-1.5 w-1 bg-rose-500 z-30"
+            />
+          )}
+          {hasAbove && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute right-0 top-1 bottom-1.5 w-1 bg-sky-400 z-30"
+            />
+          )}
+          <div
+            data-testid="piano-keys-container"
+            className="relative flex-1 min-h-0 w-full rounded-b overflow-hidden shadow-[inset_0_3px_8px_rgba(0,0,0,0.65)]"
+          >
+            {WHITE_KEYS.map((key) => (
+              <PianoKeyButton
+                key={key.midi}
+                descriptor={key}
+                signals={activity.inRange.get(key.midi)}
+                compact
+                onPointerDown={() => handleKeyPointerDown(key.midi)}
+                onPointerEnter={() => handleKeyPointerEnter(key.midi)}
+                onPointerLeave={() => handleKeyPointerLeave(key.midi)}
+              />
+            ))}
+            {BLACK_KEYS.map((key) => (
+              <PianoKeyButton
+                key={key.midi}
+                descriptor={key}
+                signals={activity.inRange.get(key.midi)}
+                compact
+                onPointerDown={() => handleKeyPointerDown(key.midi)}
+                onPointerEnter={() => handleKeyPointerEnter(key.midi)}
+                onPointerLeave={() => handleKeyPointerLeave(key.midi)}
+              />
+            ))}
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section
@@ -215,6 +294,7 @@ export function PianoKeyboard({
 interface PianoKeyButtonProps {
   descriptor: PianoKeyDescriptor;
   signals: ActiveNoteSignal[] | undefined;
+  compact?: boolean;
   onPointerDown: () => void;
   onPointerEnter: () => void;
   onPointerLeave: () => void;
@@ -223,6 +303,7 @@ interface PianoKeyButtonProps {
 function PianoKeyButton({
   descriptor,
   signals,
+  compact = false,
   onPointerDown,
   onPointerEnter,
   onPointerLeave,
@@ -249,13 +330,13 @@ function PianoKeyButton({
           width: `${descriptor.widthPercent}%`,
           background: activeBackground,
         }}
-        className={`absolute top-0 z-20 h-[61%] rounded-b-[4px] border-x border-b border-[#060709] flex flex-col items-center justify-end pb-1.5 transition-transform duration-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+        className={`absolute top-0 z-20 h-[61%] rounded-b-[4px] border-x border-b border-[#060709] flex flex-col items-center justify-end pb-1 transition-transform duration-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
           isActive
             ? 'translate-y-[1px] shadow-[inset_0_-2px_4px_rgba(0,0,0,0.45),0_2px_10px_rgba(0,0,0,0.5)]'
             : 'bg-gradient-to-b from-[#232833] via-[#14171E] to-[#0E1015] hover:from-[#2C3240] shadow-[0_3px_5px_rgba(0,0,0,0.75)]'
         }`}
       >
-        {isActive && (
+        {isActive && !compact && (
           <span className="font-mono text-[9px] font-bold leading-none text-[#0A0C10] bg-white/85 px-0.5 py-[1px] rounded-[2px] tracking-tighter">
             {descriptor.noteName}
           </span>
@@ -281,18 +362,24 @@ function PianoKeyButton({
         width: `${descriptor.widthPercent}%`,
         background: activeBackground,
       }}
-      className={`absolute top-0 bottom-0 z-10 rounded-b-[5px] border-r border-b border-[#1A1E26] flex flex-col items-center justify-end pb-2 transition-transform duration-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500 ${
+      className={`absolute top-0 bottom-0 z-10 rounded-b-[4px] border-r border-b border-[#1A1E26] flex flex-col items-center justify-end ${
+        compact ? 'pb-1' : 'pb-2'
+      } transition-transform duration-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500 ${
         isActive
           ? 'translate-y-[1px] shadow-[inset_0_-4px_8px_rgba(0,0,0,0.28)]'
           : 'bg-gradient-to-b from-[#ECEFF4] via-[#F7F8FA] to-[#E1E5ED] hover:from-[#FFFFFF] hover:to-[#EDF0F6]'
       }`}
     >
-      {isActive ? (
+      {isActive && !compact ? (
         <span className="font-mono text-[10px] font-bold leading-none text-[#0A0C10] bg-white/80 px-1 py-0.5 rounded-[2px]">
           {descriptor.noteName}
         </span>
       ) : isOctaveC ? (
-        <span className="font-mono text-[10px] font-medium leading-none text-[#647084]">
+        <span
+          className={`font-mono leading-none ${
+            compact ? 'text-[8px] font-semibold text-[#5C677B]' : 'text-[10px] font-medium text-[#647084]'
+          }`}
+        >
           {descriptor.noteName}
         </span>
       ) : null}

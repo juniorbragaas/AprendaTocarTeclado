@@ -1,11 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Upload, X } from 'lucide-react';
 import { MidiAudioEngine } from './audio/MidiAudioEngine';
+import { BandStageVisualizer } from './components/BandStageVisualizer';
 import { CollectionPanel } from './components/CollectionPanel';
+import { DrumKitVisualizer } from './components/DrumKitVisualizer';
+import { HighwayVisualizer } from './components/HighwayVisualizer';
+import { MusicalPathVisualizer } from './components/MusicalPathVisualizer';
 import { PianoKeyboard } from './components/PianoKeyboard';
+import { StringInstrumentVisualizer } from './components/StringInstrumentVisualizer';
 import { TopBar, type StudioTab } from './components/TopBar';
 import { TrackMixer } from './components/TrackMixer';
 import { TransportBar } from './components/TransportBar';
+import { VoiceVisualizer } from './components/VoiceVisualizer';
+import { getDefaultDrumKitTrackId } from './utils/drumKitLogic';
+import {
+  getDefaultHighwayTrackId,
+  type VisualizerMode,
+} from './utils/highwayProjection';
+import { getDefaultStringTrackId } from './utils/stringInstrumentLogic';
+import { getDefaultVoiceTrackId } from './utils/voiceVisualizerLogic';
 import {
   deleteSongRecord,
   listSavedSongs,
@@ -42,6 +55,13 @@ export default function App() {
   const pressedComputerKeysRef = useRef<Set<string>>(new Set());
 
   const [activeTab, setActiveTab] = useState<StudioTab>('studio');
+  const [visualizerMode, setVisualizerMode] = useState<VisualizerMode>('piano');
+  const [instrumentsHidden, setInstrumentsHidden] = useState(false);
+  const [highwayTrackId, setHighwayTrackId] = useState<string | null>(null);
+  const [drumTrackId, setDrumTrackId] = useState<string | null>(null);
+  const [voiceTrackId, setVoiceTrackId] = useState<string | null>(null);
+  const [guitarTrackId, setGuitarTrackId] = useState<string | null>(null);
+  const [bassTrackId, setBassTrackId] = useState<string | null>(null);
   const [song, setSong] = useState<ParsedMidiSong | null>(null);
   const [activeSavedId, setActiveSavedId] = useState<string | null>(null);
   const [mixerMap, setMixerMap] = useState<Record<string, TrackMixerState>>({});
@@ -92,7 +112,8 @@ export default function App() {
     };
   }, []);
 
-  // 60fps playhead loop while playing
+  // Playhead sync loop: full 60fps in Piano mode, throttled to ~16fps in Pista 3D mode
+  // so HighwayVisualizer's independent canvas rAF loop runs at full native refresh rate with zero React jank!
   useEffect(() => {
     if (!isPlaying) {
       if (rafRef.current !== null) {
@@ -102,10 +123,17 @@ export default function App() {
       return;
     }
 
-    const tick = () => {
+    let lastUiUpdateMs = 0;
+
+    const tick = (nowMs: number) => {
       const engine = engineRef.current;
       if (engine && engine.getIsPlaying()) {
-        setCurrentTime(engine.getSongTime());
+        const minIntervalMs =
+          visualizerMode === 'piano' ? 0 : visualizerMode === 'band' ? 33 : 60;
+        if (nowMs - lastUiUpdateMs >= minIntervalMs) {
+          lastUiUpdateMs = nowMs;
+          setCurrentTime(engine.getSongTime());
+        }
         rafRef.current = requestAnimationFrame(tick);
       }
     };
@@ -117,7 +145,7 @@ export default function App() {
         rafRef.current = null;
       }
     };
-  }, [isPlaying]);
+  }, [isPlaying, visualizerMode]);
 
   // Helper to load parsed song into studio + audio engine
   const applyLoadedSong = useCallback(
@@ -137,6 +165,11 @@ export default function App() {
       setSong(parsed);
       setActiveSavedId(options?.savedId ?? null);
       setMixerMap(nextMixer);
+      setHighwayTrackId(getDefaultHighwayTrackId(parsed.tracks));
+      setDrumTrackId(getDefaultDrumKitTrackId(parsed.tracks));
+      setVoiceTrackId(getDefaultVoiceTrackId(parsed.tracks));
+      setGuitarTrackId(getDefaultStringTrackId(parsed.tracks, 'guitar'));
+      setBassTrackId(getDefaultStringTrackId(parsed.tracks, 'bass'));
       setSpeed(nextSpeed);
       setTranspose(nextTranspose);
       setIsPlaying(false);
@@ -597,18 +630,42 @@ export default function App() {
     return ids;
   }, [song, currentTime, isPlaying]);
 
-  // Global drag-and-drop handlers
+  const getLiveSongTime = useCallback(() => {
+    const engine = engineRef.current;
+    if (engine && engine.getIsPlaying()) {
+      return engine.getSongTime();
+    }
+    return currentTime;
+  }, [currentTime]);
+
+  const activeNoteLabelsForStage = useMemo(() => {
+    return Array.from(pianoActivity.inRange.keys())
+      .sort((a, b) => a - b)
+      .map((midi) => {
+        const sigs = pianoActivity.inRange.get(midi);
+        return sigs?.[0] ? { midi, noteName: sigs[0].noteName, color: sigs[0].color } : null;
+      })
+      .filter((item): item is { midi: number; noteName: string; color: string } => Boolean(item));
+  }, [pianoActivity]);
+
+  // Global drag-and-drop handlers (only react to OS file drags, never internal Band tile drags!)
+  const isExternalFileDrag = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer.types).includes('Files');
+
   const handleDragEnter = (e: React.DragEvent) => {
+    if (!isExternalFileDrag(e)) return;
     e.preventDefault();
     dragDepthRef.current += 1;
     setIsDragOver(true);
   };
 
   const handleDragOver = (e: React.DragEvent) => {
+    if (!isExternalFileDrag(e)) return;
     e.preventDefault();
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
+    if (!isExternalFileDrag(e)) return;
     e.preventDefault();
     dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
     if (dragDepthRef.current === 0) {
@@ -617,6 +674,7 @@ export default function App() {
   };
 
   const handleDrop = (e: React.DragEvent) => {
+    if (!isExternalFileDrag(e)) return;
     e.preventDefault();
     dragDepthRef.current = 0;
     setIsDragOver(false);
@@ -688,7 +746,7 @@ export default function App() {
         </div>
       )}
 
-      {/* DAW Transport, Speed & Transpose Bar */}
+      {/* DAW Transport, Model Selector, Speed & Transpose Bar */}
       <TransportBar
         song={song}
         isPlaying={isPlaying}
@@ -696,6 +754,8 @@ export default function App() {
         speed={speed}
         transpose={transpose}
         justSaved={justSaved}
+        visualizerMode={visualizerMode}
+        instrumentsHidden={instrumentsHidden}
         onPlayPause={() => void handlePlayPause()}
         onStop={handleStop}
         onSeek={handleSeek}
@@ -703,26 +763,13 @@ export default function App() {
         onTransposeChange={handleTransposeChange}
         onLoadExample={handleLoadExample}
         onSaveToCollection={() => void handleSaveToCollection()}
+        onVisualizerModeChange={setVisualizerMode}
+        onToggleInstrumentsHidden={() => setInstrumentsHidden((prev) => !prev)}
       />
 
-      {/* Main Middle Workspace (Mixer OR Saved Collection) */}
+      {/* Main Middle Workspace (Mixer / Highway Stage OR Saved Collection) */}
       <main className="flex-1 min-h-0 flex flex-col">
-        {activeTab === 'studio' ? (
-          <TrackMixer
-            song={song}
-            mixerMap={mixerMap}
-            activeTrackIds={activeTrackIds}
-            isDragOver={isDragOver}
-            onImportClick={handleImportClick}
-            onLoadExample={handleLoadExample}
-            onToggleMute={handleToggleMute}
-            onToggleSolo={handleToggleSolo}
-            onTogglePianoVisible={handleTogglePianoVisible}
-            onVolumeChange={handleVolumeChange}
-            onInstrumentChange={handleTrackInstrumentChange}
-            onSetAllPianoVisible={handleSetAllPianoVisible}
-          />
-        ) : (
+        {activeTab === 'collection' ? (
           <CollectionPanel
             songs={savedSongs}
             activeSavedId={activeSavedId}
@@ -731,17 +778,204 @@ export default function App() {
             onDeleteSong={handleDeleteSavedSong}
             onLoadExample={handleLoadExample}
           />
+        ) : visualizerMode === 'band' ? (
+          <BandStageVisualizer
+            song={song}
+            pianoActivity={pianoActivity}
+            pcKeyboardEnabled={pcKeyboardEnabled}
+            onTogglePcKeyboard={() => setPcKeyboardEnabled((prev) => !prev)}
+            onKeyDown={handleManualKeyDown}
+            onKeyUp={handleManualKeyUp}
+            drumTrackId={drumTrackId}
+            onSelectDrumTrack={setDrumTrackId}
+            voiceTrackId={voiceTrackId}
+            onSelectVoiceTrack={setVoiceTrackId}
+            guitarTrackId={guitarTrackId}
+            onSelectGuitarTrack={setGuitarTrackId}
+            bassTrackId={bassTrackId}
+            onSelectBassTrack={setBassTrackId}
+            currentTime={currentTime}
+            isPlaying={isPlaying}
+            transpose={transpose}
+            getLiveSongTime={getLiveSongTime}
+            onLoadExample={handleLoadExample}
+          />
+        ) : visualizerMode === 'highway' ||
+          visualizerMode === 'path' ||
+          visualizerMode === 'drums' ||
+          visualizerMode === 'voice' ||
+          visualizerMode === 'guitar' ||
+          visualizerMode === 'bass' ? (
+          <>
+            {!instrumentsHidden && song && (
+              <TrackMixer
+                song={song}
+                mixerMap={mixerMap}
+                activeTrackIds={activeTrackIds}
+                isDragOver={isDragOver}
+                visualizerMode={visualizerMode}
+                selectedHighwayTrackId={
+                  visualizerMode === 'guitar'
+                    ? guitarTrackId
+                    : visualizerMode === 'bass'
+                      ? bassTrackId
+                      : visualizerMode === 'voice'
+                        ? voiceTrackId
+                        : visualizerMode === 'drums'
+                          ? drumTrackId
+                          : highwayTrackId
+                }
+                compact
+                onImportClick={handleImportClick}
+                onLoadExample={handleLoadExample}
+                onToggleMute={handleToggleMute}
+                onToggleSolo={handleToggleSolo}
+                onTogglePianoVisible={handleTogglePianoVisible}
+                onSelectHighwayTrack={
+                  visualizerMode === 'guitar'
+                    ? setGuitarTrackId
+                    : visualizerMode === 'bass'
+                      ? setBassTrackId
+                      : visualizerMode === 'voice'
+                        ? setVoiceTrackId
+                        : visualizerMode === 'drums'
+                          ? setDrumTrackId
+                          : setHighwayTrackId
+                }
+                onVolumeChange={handleVolumeChange}
+                onInstrumentChange={handleTrackInstrumentChange}
+                onSetAllPianoVisible={handleSetAllPianoVisible}
+              />
+            )}
+            {visualizerMode === 'highway' ? (
+              <HighwayVisualizer
+                song={song}
+                selectedTrackId={highwayTrackId}
+                onSelectTrack={setHighwayTrackId}
+                currentTime={currentTime}
+                isPlaying={isPlaying}
+                transpose={transpose}
+                getLiveSongTime={getLiveSongTime}
+                onLoadExample={handleLoadExample}
+              />
+            ) : visualizerMode === 'path' ? (
+              <MusicalPathVisualizer
+                song={song}
+                selectedTrackId={highwayTrackId}
+                onSelectTrack={setHighwayTrackId}
+                currentTime={currentTime}
+                isPlaying={isPlaying}
+                transpose={transpose}
+                getLiveSongTime={getLiveSongTime}
+                onLoadExample={handleLoadExample}
+              />
+            ) : visualizerMode === 'drums' ? (
+              <DrumKitVisualizer
+                song={song}
+                selectedTrackId={drumTrackId}
+                onSelectTrack={setDrumTrackId}
+                currentTime={currentTime}
+                isPlaying={isPlaying}
+                transpose={transpose}
+                getLiveSongTime={getLiveSongTime}
+                onLoadExample={handleLoadExample}
+              />
+            ) : visualizerMode === 'voice' ? (
+              <VoiceVisualizer
+                song={song}
+                selectedTrackId={voiceTrackId}
+                onSelectTrack={setVoiceTrackId}
+                currentTime={currentTime}
+                isPlaying={isPlaying}
+                transpose={transpose}
+                getLiveSongTime={getLiveSongTime}
+                onLoadExample={handleLoadExample}
+              />
+            ) : visualizerMode === 'guitar' ? (
+              <StringInstrumentVisualizer
+                variant="guitar"
+                song={song}
+                selectedTrackId={guitarTrackId}
+                onSelectTrack={setGuitarTrackId}
+                currentTime={currentTime}
+                isPlaying={isPlaying}
+                transpose={transpose}
+                getLiveSongTime={getLiveSongTime}
+                onLoadExample={handleLoadExample}
+              />
+            ) : (
+              <StringInstrumentVisualizer
+                variant="bass"
+                song={song}
+                selectedTrackId={bassTrackId}
+                onSelectTrack={setBassTrackId}
+                currentTime={currentTime}
+                isPlaying={isPlaying}
+                transpose={transpose}
+                getLiveSongTime={getLiveSongTime}
+                onLoadExample={handleLoadExample}
+              />
+            )}
+          </>
+        ) : instrumentsHidden ? (
+          <div
+            data-testid="piano-focus-stage"
+            className="flex-1 min-h-0 flex flex-col items-center justify-center p-6 bg-[#0B0D12] text-center"
+          >
+            <p className="text-xs text-[#7C869B] font-mono uppercase tracking-wider">
+              Modo Foco · Piano 5 Oitavas (C2–C7)
+            </p>
+            <div className="mt-4 min-h-[56px] flex flex-wrap items-center justify-center gap-3 max-w-2xl">
+              {activeNoteLabelsForStage.length > 0 ? (
+                activeNoteLabelsForStage.map((item) => (
+                  <span
+                    key={item.midi}
+                    style={{ borderColor: item.color, color: item.color }}
+                    className="px-3 py-1.5 rounded-md border bg-[#131720] font-mono text-lg font-semibold tabular-nums"
+                  >
+                    {item.noteName}
+                  </span>
+                ))
+              ) : (
+                <p className="text-sm text-[#8E98AB]">
+                  {song
+                    ? 'Pressione Play ou toque o teclado abaixo para visualizar as notas em destaque.'
+                    : 'Carregue um arquivo MIDI ou clique nas teclas do piano abaixo.'}
+                </p>
+              )}
+            </div>
+          </div>
+        ) : (
+          <TrackMixer
+            song={song}
+            mixerMap={mixerMap}
+            activeTrackIds={activeTrackIds}
+            isDragOver={isDragOver}
+            visualizerMode={visualizerMode}
+            selectedHighwayTrackId={highwayTrackId}
+            onImportClick={handleImportClick}
+            onLoadExample={handleLoadExample}
+            onToggleMute={handleToggleMute}
+            onToggleSolo={handleToggleSolo}
+            onTogglePianoVisible={handleTogglePianoVisible}
+            onSelectHighwayTrack={setHighwayTrackId}
+            onVolumeChange={handleVolumeChange}
+            onInstrumentChange={handleTrackInstrumentChange}
+            onSetAllPianoVisible={handleSetAllPianoVisible}
+          />
         )}
       </main>
 
-      {/* Bottom Anchored 5-Octave (61-Key, C2–C7) Piano */}
-      <PianoKeyboard
-        activity={pianoActivity}
-        pcKeyboardEnabled={pcKeyboardEnabled}
-        onTogglePcKeyboard={() => setPcKeyboardEnabled((prev) => !prev)}
-        onKeyDown={handleManualKeyDown}
-        onKeyUp={handleManualKeyUp}
-      />
+      {/* Bottom Anchored 5-Octave Piano (visible when model is Piano) */}
+      {visualizerMode === 'piano' && (
+        <PianoKeyboard
+          activity={pianoActivity}
+          pcKeyboardEnabled={pcKeyboardEnabled}
+          onTogglePcKeyboard={() => setPcKeyboardEnabled((prev) => !prev)}
+          onKeyDown={handleManualKeyDown}
+          onKeyUp={handleManualKeyUp}
+        />
+      )}
     </div>
   );
 }
